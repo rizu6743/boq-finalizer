@@ -1,0 +1,3033 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>BOQ Finalizer — Estimation Reconciliation Tool</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<style>
+  :root {
+    --bg: #F6F5F2;
+    --paper: #FFFFFF;
+    --ink: #0E0E0E;
+    --ink-soft: #2C2C2C;
+    --muted: #6E6E6E;
+    --hair: #E5E3DE;
+    --hair-strong: #CDCBC4;
+    --accent: #D63A1E;          /* signal red */
+    --accent-soft: #FDE9E4;
+    --ok: #0C8A5B;
+    --ok-soft: #E3F3EC;
+    --warn: #B8860B;
+    --warn-soft: #FBF1D9;
+    --info: #1A4E8A;
+    --info-soft: #E3EDF8;
+    --shade: #F0EEE8;
+    --shade-2: #EAE7E0;
+    --radius: 2px;
+    --shadow-sm: 0 1px 0 rgba(0,0,0,0.04);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.5;
+    letter-spacing: -0.005em;
+    overflow-x: hidden;
+  }
+  .mono { font-family: 'JetBrains Mono', monospace; font-feature-settings: "tnum" on, "lnum" on; }
+  .serif { font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; letter-spacing: -0.01em; }
+
+  /* ===== APP SHELL ===== */
+  .app {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .topbar {
+    background: var(--paper);
+    border-bottom: 1px solid var(--hair);
+    padding: 14px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .brand-mark {
+    width: 22px; height: 22px;
+    background: var(--ink);
+    display: inline-block;
+    transform: translateY(3px);
+    position: relative;
+  }
+  .brand-mark::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    background: var(--accent);
+  }
+  .brand-name {
+    font-family: 'Instrument Serif', serif;
+    font-size: 22px;
+    letter-spacing: -0.01em;
+  }
+  .brand-sub {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    border-left: 1px solid var(--hair-strong);
+    padding-left: 12px;
+  }
+  .topbar-actions { display: flex; gap: 8px; align-items: center; }
+
+  /* ===== STEPPER ===== */
+  .stepper {
+    background: var(--paper);
+    border-bottom: 1px solid var(--hair);
+    padding: 0 28px;
+    display: flex;
+    overflow-x: auto;
+  }
+  .step {
+    padding: 14px 20px 14px 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    cursor: default;
+    transition: color .15s;
+  }
+  .step-num {
+    width: 20px; height: 20px;
+    border: 1px solid var(--hair-strong);
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 10px;
+    font-weight: 600;
+    background: var(--paper);
+  }
+  .step.active { color: var(--ink); border-bottom-color: var(--accent); }
+  .step.active .step-num { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .step.done { color: var(--ink-soft); }
+  .step.done .step-num {
+    background: var(--ok);
+    color: white;
+    border-color: var(--ok);
+  }
+  .step.clickable { cursor: pointer; }
+  .step.clickable:hover { color: var(--ink); }
+
+  /* ===== MAIN ===== */
+  .main {
+    flex: 1;
+    padding: 32px 28px 100px;
+    max-width: 1500px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .page-head {
+    margin-bottom: 28px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .page-eyebrow {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .page-title {
+    font-family: 'Instrument Serif', serif;
+    font-size: 42px;
+    line-height: 1.05;
+    letter-spacing: -0.015em;
+    margin: 0 0 10px;
+  }
+  .page-desc {
+    color: var(--muted);
+    font-size: 14px;
+    max-width: 720px;
+  }
+
+  /* ===== CARDS & PANELS ===== */
+  .panel {
+    background: var(--paper);
+    border: 1px solid var(--hair);
+    border-radius: var(--radius);
+  }
+  .panel-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--hair);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .panel-title {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    font-weight: 600;
+  }
+  .panel-body { padding: 18px; }
+
+  /* ===== DROPZONE ===== */
+  .drop-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  @media (max-width: 900px) { .drop-grid { grid-template-columns: 1fr; } }
+
+  .dropzone {
+    border: 1.5px dashed var(--hair-strong);
+    background: var(--paper);
+    padding: 36px 24px;
+    text-align: center;
+    position: relative;
+    transition: all .2s;
+    cursor: pointer;
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--ink);
+    background: var(--shade);
+  }
+  .dropzone.loaded {
+    border-style: solid;
+    border-color: var(--ok);
+    background: var(--ok-soft);
+  }
+  .dropzone-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+  }
+  .dropzone-title {
+    font-family: 'Instrument Serif', serif;
+    font-size: 26px;
+    color: var(--ink);
+  }
+  .dropzone-hint { font-size: 12px; color: var(--muted); }
+  .dropzone-file {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    padding: 6px 10px;
+    background: var(--paper);
+    border: 1px solid var(--hair);
+    margin-top: 4px;
+  }
+  .dropzone input[type=file] { display: none; }
+  .dz-icon {
+    width: 38px; height: 38px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .dz-icon.ok { color: var(--ok); }
+
+  /* ===== BUTTONS ===== */
+  .btn {
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 9px 16px;
+    border-radius: var(--radius);
+    border: 1px solid var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+    cursor: pointer;
+    transition: all .15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    letter-spacing: -0.005em;
+  }
+  .btn:hover { background: var(--ink-soft); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn.ghost {
+    background: transparent;
+    color: var(--ink);
+    border-color: var(--hair-strong);
+  }
+  .btn.ghost:hover { background: var(--shade); border-color: var(--ink); }
+  .btn.accent {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .btn.accent:hover { background: #B42F17; border-color: #B42F17; }
+  .btn.sm { font-size: 12px; padding: 6px 12px; }
+  .btn.xs { font-size: 11px; padding: 4px 8px; }
+
+  /* ===== TABLE ===== */
+  .tbl-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--hair);
+    background: var(--paper);
+  }
+  .tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .tbl th, .tbl td {
+    padding: 8px 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--hair);
+    vertical-align: top;
+  }
+  .tbl th {
+    background: var(--shade);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-weight: 600;
+    color: var(--ink-soft);
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+  .tbl tbody tr:hover { background: var(--shade); }
+  .tbl td.num { font-family: 'JetBrains Mono', monospace; text-align: right; font-size: 12px; }
+  .tbl td.center { text-align: center; }
+
+  /* row states */
+  tr.row-matched { background: color-mix(in srgb, var(--ok-soft) 60%, transparent); }
+  tr.row-matched:hover { background: var(--ok-soft); }
+  tr.row-unmatched { background: color-mix(in srgb, var(--warn-soft) 50%, transparent); }
+  tr.row-unmatched:hover { background: var(--warn-soft); }
+  tr.row-text { background: color-mix(in srgb, var(--info-soft) 40%, transparent); }
+  tr.row-text:hover { background: var(--info-soft); }
+  tr.row-additional { background: color-mix(in srgb, var(--accent-soft) 50%, transparent); }
+  tr.row-additional:hover { background: var(--accent-soft); }
+  tr.row-header td { background: var(--shade-2); font-weight: 600; }
+  tr.row-empty td { color: var(--muted); font-style: italic; }
+
+  /* ===== BADGES ===== */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .badge.ok { background: var(--ok); color: white; }
+  .badge.warn { background: var(--warn); color: white; }
+  .badge.info { background: var(--info); color: white; }
+  .badge.accent { background: var(--accent); color: white; }
+  .badge.soft-ok { background: var(--ok-soft); color: var(--ok); }
+  .badge.soft-warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.soft-info { background: var(--info-soft); color: var(--info); }
+  .badge.soft-accent { background: var(--accent-soft); color: var(--accent); }
+  .badge.neutral { background: var(--shade-2); color: var(--ink-soft); }
+
+  /* ===== FORM ELEMENTS ===== */
+  .input, .select {
+    font-family: inherit;
+    font-size: 13px;
+    padding: 7px 10px;
+    border: 1px solid var(--hair-strong);
+    background: var(--paper);
+    color: var(--ink);
+    border-radius: var(--radius);
+    width: 100%;
+  }
+  .input:focus, .select:focus {
+    outline: none;
+    border-color: var(--ink);
+  }
+  .input.sm, .select.sm { font-size: 12px; padding: 4px 7px; }
+  .input.num { font-family: 'JetBrains Mono', monospace; text-align: right; }
+
+  label.field { display: block; margin-bottom: 12px; }
+  label.field > .lbl {
+    display: block;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+
+  /* ===== FOOTER NAV ===== */
+  .footer-nav {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: var(--paper);
+    border-top: 1px solid var(--hair);
+    padding: 12px 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    z-index: 40;
+    box-shadow: 0 -2px 0 rgba(0,0,0,0.02);
+  }
+  .footer-info {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .footer-info .em { color: var(--ink); font-weight: 500; }
+
+  /* ===== STATS ===== */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0;
+    border: 1px solid var(--hair);
+    background: var(--paper);
+  }
+  .stat {
+    padding: 14px 16px;
+    border-right: 1px solid var(--hair);
+  }
+  .stat:last-child { border-right: none; }
+  .stat-label {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .stat-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 20px;
+    font-weight: 500;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .stat-value.ok { color: var(--ok); }
+  .stat-value.warn { color: var(--warn); }
+  .stat-value.err { color: var(--accent); }
+  .stat-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  /* ===== TOOLBAR ===== */
+  .toolbar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 14px;
+    background: var(--shade);
+    border: 1px solid var(--hair);
+    border-bottom: none;
+    flex-wrap: wrap;
+  }
+  .toolbar .spacer { flex: 1; }
+  .toolbar .search {
+    width: 240px;
+    padding: 5px 10px 5px 28px;
+    font-size: 12px;
+    border: 1px solid var(--hair-strong);
+    background: var(--paper);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236E6E6E' stroke-width='2'><circle cx='11' cy='11' r='8'/><line x1='21' y1='21' x2='16.65' y2='16.65'/></svg>");
+    background-repeat: no-repeat;
+    background-position: 8px center;
+  }
+
+  /* ===== TABS ===== */
+  .tabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid var(--hair);
+    margin-bottom: 0;
+    overflow-x: auto;
+    background: var(--paper);
+  }
+  .tab {
+    padding: 10px 18px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+  .tab .count {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    background: var(--shade-2);
+    padding: 1px 6px;
+    border-radius: 999px;
+    color: var(--ink-soft);
+  }
+  .tab.active .count { background: var(--ink); color: var(--paper); }
+
+  /* ===== COLLAPSIBLE ===== */
+  details.block {
+    border: 1px solid var(--hair);
+    background: var(--paper);
+    margin-bottom: 10px;
+  }
+  details.block > summary {
+    padding: 12px 16px;
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    background: var(--shade);
+    user-select: none;
+  }
+  details.block > summary::-webkit-details-marker { display: none; }
+  details.block > summary::before {
+    content: '›';
+    transition: transform .2s;
+    font-size: 18px;
+    line-height: 1;
+    color: var(--muted);
+  }
+  details.block[open] > summary::before { transform: rotate(90deg); }
+  details.block > summary:hover { background: var(--shade-2); }
+  details.block .block-body { padding: 14px 16px; }
+
+  /* ===== MODAL ===== */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(14,14,14,0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 20px;
+  }
+  .modal {
+    background: var(--paper);
+    border-radius: var(--radius);
+    max-width: 680px;
+    width: 100%;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.25);
+  }
+  .modal-head {
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--hair);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .modal-body {
+    padding: 20px 22px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  .modal-foot {
+    padding: 14px 22px;
+    border-top: 1px solid var(--hair);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* ===== UTILS ===== */
+  .row { display: flex; gap: 12px; align-items: center; }
+  .col { display: flex; flex-direction: column; gap: 12px; }
+  .gap-sm { gap: 6px; }
+  .gap-md { gap: 12px; }
+  .gap-lg { gap: 20px; }
+  .hr { height: 1px; background: var(--hair); margin: 18px 0; }
+  .hidden { display: none !important; }
+  .mt-4 { margin-top: 16px; } .mt-6 { margin-top: 24px; } .mt-8 { margin-top: 32px; }
+  .mb-4 { margin-bottom: 16px; } .mb-6 { margin-bottom: 24px; }
+
+  .callout {
+    padding: 12px 14px;
+    border-left: 3px solid var(--info);
+    background: var(--info-soft);
+    font-size: 12.5px;
+    color: var(--ink-soft);
+  }
+  .callout.warn { border-color: var(--warn); background: var(--warn-soft); }
+  .callout.err { border-color: var(--accent); background: var(--accent-soft); }
+  .callout.ok { border-color: var(--ok); background: var(--ok-soft); }
+  .callout strong { color: var(--ink); }
+  .callout.info { border-color: var(--info); background: var(--info-soft); }
+
+  .scope-opt {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--hair-strong);
+    border-radius: 4px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .scope-opt:hover { border-color: var(--ink-soft); background: var(--shade); }
+  .scope-opt.active { border-color: var(--accent); background: var(--accent-soft); }
+  .scope-opt input[type=radio] { margin-top: 3px; cursor: pointer; }
+  .scope-opt .opt-title { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 3px; display: flex; align-items: center; gap: 8px; }
+  .scope-opt .opt-desc { font-size: 12px; color: var(--ink-soft); line-height: 1.55; }
+  .scope-opt .opt-badge {
+    display: inline-block; font-size: 9px; font-weight: 700; padding: 2px 7px;
+    background: var(--accent); color: white; border-radius: 999px; letter-spacing: 0.5px;
+  }
+
+  .read-me-rules { margin: 0; padding: 0 0 0 18px; }
+  .read-me-rules li { margin-bottom: 8px; font-size: 13px; line-height: 1.6; color: var(--ink-soft); }
+  .read-me-rules li strong { color: var(--ink); }
+
+  .credits {
+    margin-top: 18px;
+    padding: 14px 16px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--ink-soft);
+    letter-spacing: 0.3px;
+    border-top: 1px solid var(--hair);
+    background: var(--paper);
+  }
+  .credits strong { color: var(--ink); font-weight: 600; }
+  .credits .dot { margin: 0 8px; color: var(--hair-strong); }
+
+  .kbd {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    padding: 1px 5px;
+    background: var(--shade-2);
+    border: 1px solid var(--hair-strong);
+    border-radius: 3px;
+    color: var(--ink-soft);
+  }
+
+  /* Sheet mapping card */
+  .sheet-map-row {
+    display: grid;
+    grid-template-columns: 1fr 30px 1fr;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .sheet-map-row:last-child { border-bottom: none; }
+  .sheet-pill {
+    padding: 6px 10px;
+    background: var(--shade);
+    border: 1px solid var(--hair);
+    font-size: 12px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .arrow-cell { text-align: center; color: var(--muted); font-family: monospace; font-size: 14px; }
+
+  /* col map grid */
+  .col-map-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 2fr 2fr;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .col-map-grid:last-child { border-bottom: none; }
+  .col-map-lbl { font-size: 12px; font-weight: 500; }
+  .col-map-lbl .hint { color: var(--muted); font-weight: 400; display: block; font-size: 11px; margin-top: 1px; }
+
+  /* Toast */
+  .toasts {
+    position: fixed;
+    bottom: 70px;
+    right: 20px;
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .toast {
+    background: var(--ink);
+    color: var(--paper);
+    padding: 10px 14px;
+    font-size: 12.5px;
+    border-radius: var(--radius);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+    max-width: 340px;
+    animation: toastIn 0.2s ease-out;
+  }
+  .toast.ok { background: var(--ok); }
+  .toast.err { background: var(--accent); }
+  @keyframes toastIn {
+    from { transform: translateX(20px); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: var(--shade); }
+  ::-webkit-scrollbar-thumb { background: var(--hair-strong); border-radius: 0; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+  .link-btn {
+    background: none; border: none; color: var(--info);
+    cursor: pointer; font: inherit; text-decoration: underline;
+    text-underline-offset: 3px; padding: 0;
+  }
+  .link-btn:hover { color: var(--accent); }
+
+  .tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    background: var(--shade-2);
+    border: 1px solid var(--hair-strong);
+    font-size: 10.5px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--ink-soft);
+  }
+
+  /* compact editable cell */
+  td.editable { position: relative; }
+  td.editable .inline-input {
+    width: 100%;
+    border: 1px solid transparent;
+    background: transparent;
+    padding: 3px 6px;
+    font-family: inherit;
+    font-size: inherit;
+    text-align: right;
+  }
+  td.editable .inline-input:focus {
+    outline: none;
+    border-color: var(--ink);
+    background: var(--paper);
+  }
+  td.editable .inline-input.mono { font-family: 'JetBrains Mono', monospace; }
+
+  .desc-cell {
+    max-width: 380px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .desc-cell:hover { white-space: normal; max-width: 520px; }
+
+  .match-controls {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .legend {
+    display: flex;
+    gap: 14px;
+    font-size: 11px;
+    color: var(--muted);
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .legend-dot {
+    display: inline-block;
+    width: 10px; height: 10px;
+    border-radius: 2px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <span class="brand-name">BOQ Finalizer</span>
+      <span class="brand-sub">Estimation Reconciliation · v3.0 · by Riza</span>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn ghost sm" id="btnReset">Reset</button>
+      <button class="btn ghost sm" id="btnHelp">? Help</button>
+    </div>
+  </div>
+
+  <!-- STEPPER -->
+  <div class="stepper" id="stepper"></div>
+
+  <!-- MAIN -->
+  <div class="main" id="main">
+    <!-- Screens render here -->
+  </div>
+
+  <!-- FOOTER NAV -->
+  <div class="footer-nav">
+    <div class="footer-info" id="footerInfo">Step 1 of 7</div>
+    <div class="row gap-sm">
+      <button class="btn ghost" id="btnPrev">← Back</button>
+      <button class="btn accent" id="btnNext">Continue →</button>
+    </div>
+  </div>
+
+  <div class="credits">
+    <span>BOQ Finalizer · v3.0</span>
+    <span class="dot">·</span>
+    <span>Created by <strong>Riza</strong></span>
+    <span class="dot">·</span>
+    <span>Senior Estimator, Dubai · Interior Fit-out</span>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+<div id="modalRoot"></div>
+
+<script>
+/* =====================================================================
+   BOQ FINALIZER — APP LOGIC
+   ===================================================================== */
+
+/* ---------- State ---------- */
+const S = {
+  step: 0,
+  steps: [
+    { key: 'upload', label: 'Read Me & Upload' },
+    { key: 'mapSheets', label: 'Map Sheets' },
+    { key: 'mapCols', label: 'Map Columns' },
+    { key: 'match', label: 'Review Matches' },
+    { key: 'additions', label: 'Additional Items' },
+    { key: 'verify', label: 'Verify Totals' },
+    { key: 'export', label: 'Finalize & Export' },
+  ],
+  client: null,
+  ccs: null,
+  sheetMap: [],
+  colMap: {},
+  applyColMapToAll: true,
+  matches: {},
+  additionsPlacement: {},
+  additionsScope: 'newSheet',   // 'newSheet' | 'perSheet' | 'skip'
+  expectedTotals: {},           // { [clientSheet]: number entered by user }
+  options: {
+    keepTextCells: true,
+    overwriteExisting: true,
+    additionsHeader: 'ADDITIONAL ITEMS',
+    roundAmounts: false,
+    currency: 'AED',
+  },
+};
+
+const TEXT_TOKENS = ['included', 'excluded', 'by client', 'by others', 'n/a', 'na', 'nil', 'note', 'allowed', 'provisional', 'p.s.', 'ps', 'lump sum', 'ls'];
+
+/* ---------- Helpers ---------- */
+function $(sel, root=document) { return root.querySelector(sel); }
+function $$(sel, root=document) { return Array.from(root.querySelectorAll(sel)); }
+function esc(s) {
+  if (s === null || s === undefined) return '';
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmt(n, digits=2) {
+  if (n === null || n === undefined || n === '' || isNaN(n)) return '';
+  return Number(n).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+function toNumber(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return v;
+  const cleaned = String(v).replace(/[,\s]/g, '').replace(/[^\d.\-]/g, '');
+  const n = parseFloat(cleaned);
+  return isNaN(n) ? null : n;
+}
+function isTextToken(v) {
+  if (v === null || v === undefined) return false;
+  const s = String(v).trim().toLowerCase();
+  if (!s) return false;
+  if (toNumber(v) !== null) return false; // it's a number
+  return TEXT_TOKENS.some(t => s.includes(t)) || /[a-z]/i.test(s);
+}
+function normItem(v) {
+  if (v === null || v === undefined) return '';
+  return String(v).trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+function toast(msg, kind='') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateX(20px)'; }, 2800);
+  setTimeout(() => el.remove(), 3100);
+}
+
+function modal({ title, body, actions }) {
+  const root = $('#modalRoot');
+  const html = `
+    <div class="modal-backdrop">
+      <div class="modal">
+        <div class="modal-head">
+          <div style="font-weight:600; font-size:14px;">${esc(title)}</div>
+          <button class="btn ghost xs" data-close>Close</button>
+        </div>
+        <div class="modal-body">${body}</div>
+        ${actions ? `<div class="modal-foot">${actions}</div>` : ''}
+      </div>
+    </div>`;
+  root.innerHTML = html;
+  const close = () => root.innerHTML = '';
+  root.querySelector('[data-close]').onclick = close;
+  return { root, close };
+}
+
+/* ---------- Fuzzy matching ---------- */
+// Filler words common in fit-out BOQs that add noise without identifying the item
+const FILLER_WORDS = new Set([
+  'and','the','with','for','of','to','in','on','by','a','an','as',
+  'supply','install','installed','supplied','provide','provided','providing','including','includes','incl','inclusive','excluding','excl',
+  'work','works','item','type','grade','quality'
+]);
+// Normalize descriptions more aggressively: lowercase, strip punctuation, collapse units, drop fillers
+function normDesc(v) {
+  if (v === null || v === undefined) return '';
+  let s = String(v).toLowerCase().trim();
+  s = s.replace(/[^\w\s]/g, ' ');       // punctuation → space
+  s = s.replace(/\bthk\b/g, 'thick');    // normalize 'thk' ↔ 'thick'
+  s = s.replace(/\bmm\b/g, 'mm').replace(/(\d+)\s*mm/g, '$1mm');  // collapse '150 mm' → '150mm'
+  s = s.replace(/(\d+)\s*x\s*(\d+)/g, '$1x$2');                    // '600 x 600' → '600x600'
+  s = s.replace(/\s+/g, ' ').trim();
+  return s;
+}
+function tokenize(s) {
+  return normDesc(s).split(' ').filter(t => t && !FILLER_WORDS.has(t));
+}
+
+function similarity(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  // Token Jaccard-like similarity: measures content word overlap, order-insensitive
+  const at = tokenize(a), bt = tokenize(b);
+  if (!at.length || !bt.length) return 0;
+  const as = new Set(at), bs = new Set(bt);
+  let inter = 0;
+  for (const t of as) if (bs.has(t)) inter++;
+  const jaccard = inter / (as.size + bs.size - inter);
+  // Also compute overlap on numeric tokens (dimensions, grades) — these are identifying
+  const nums_a = at.filter(t => /\d/.test(t));
+  const nums_b = bt.filter(t => /\d/.test(t));
+  let numScore = 1;
+  if (nums_a.length || nums_b.length) {
+    const nas = new Set(nums_a), nbs = new Set(nums_b);
+    let ninter = 0;
+    for (const t of nas) if (nbs.has(t)) ninter++;
+    numScore = nas.size && nbs.size ? ninter / Math.max(nas.size, nbs.size) : 0;
+  }
+  // Combine: weighted — token overlap dominates, numeric must roughly match
+  const combined = jaccard * 0.7 + numScore * 0.3;
+  return combined;
+}
+
+function editDistance(s1, s2) {
+  const costs = [];
+  for (let i = 0; i <= s1.length; i++) {
+    let last = i;
+    for (let j = 0; j <= s2.length; j++) {
+      if (i === 0) costs[j] = j;
+      else if (j > 0) {
+        let newVal = costs[j - 1];
+        if (s1.charAt(i - 1) !== s2.charAt(j - 1))
+          newVal = Math.min(Math.min(newVal, last), costs[j]) + 1;
+        costs[j - 1] = last;
+        last = newVal;
+      }
+    }
+    if (i > 0) costs[s2.length] = last;
+  }
+  return costs[s2.length];
+}
+
+/* ---------- Col detection ---------- */
+const COL_PATTERNS = {
+  itemNo: [/^item\s*(no|#)?$/i, /^ref\.?$/i, /^code$/i, /^sr\.?\s*no/i, /^s\.?\s*no/i, /^no\.?$/i, /^item$/i, /^ref\s*no/i],
+  desc:   [/^desc/i, /description/i, /particulars/i, /^scope/i, /activity/i],
+  unit:   [/^unit$/i, /^uom$/i, /^u\/m$/i, /measurement/i],
+  qty:    [/^qty\.?$/i, /quantit/i, /^nos?\.?$/i, /^amount\s*qty/i],
+  rate:   [/^rate$/i, /unit\s*price/i, /price\s*\/?unit/i, /rate\s*\(aed\)/i, /^rate\s*aed/i],
+  amount: [/^amount$/i, /^total$/i, /total\s*aed/i, /^sum$/i, /^value$/i, /amount\s*\(aed\)/i],
+};
+
+function detectHeaderRow(rows) {
+  // Find row with most "header-like" hits in first 25 rows
+  let best = { row: 0, score: 0 };
+  for (let i = 0; i < Math.min(rows.length, 25); i++) {
+    const row = rows[i];
+    let score = 0;
+    for (const cell of row) {
+      if (!cell) continue;
+      const s = String(cell).trim();
+      if (!s) continue;
+      for (const key of Object.keys(COL_PATTERNS)) {
+        if (COL_PATTERNS[key].some(re => re.test(s))) { score++; break; }
+      }
+    }
+    if (score > best.score) best = { row: i, score };
+  }
+  return best.row;
+}
+
+function detectColumns(rows, headerRow) {
+  const header = rows[headerRow] || [];
+  const map = { itemNo: -1, desc: -1, unit: -1, qty: -1, rate: -1, amount: -1 };
+  for (let c = 0; c < header.length; c++) {
+    const v = header[c];
+    if (!v) continue;
+    const s = String(v).trim();
+    for (const key of Object.keys(COL_PATTERNS)) {
+      if (map[key] !== -1) continue;
+      if (COL_PATTERNS[key].some(re => re.test(s))) {
+        map[key] = c;
+        break;
+      }
+    }
+  }
+  return map;
+}
+
+/* ---------- Excel Parsing ---------- */
+async function readExcel(file) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array', cellStyles: true, cellFormula: true, cellDates: true });
+  const sheets = wb.SheetNames.map(name => {
+    const ws = wb.Sheets[name];
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true, blankrows: true });
+    const headerRow = detectHeaderRow(rows);
+    return { name, ws, rows, headerRow };
+  });
+  return { name: file.name, wb, buf, sheets };
+}
+
+/* ---------- Row classification ---------- */
+function classifyRow(row, cols) {
+  if (!row || !cols) return { itemNo:'', desc:'', unit:'', qty:'', rate:'', amount:'', kind:'empty', hasItem:false, hasDesc:false, hasQty:false };
+  const itemNo = cols.itemNo >= 0 ? row[cols.itemNo] : '';
+  const desc = cols.desc >= 0 ? row[cols.desc] : '';
+  const qty = cols.qty >= 0 ? row[cols.qty] : '';
+  const rate = cols.rate >= 0 ? row[cols.rate] : '';
+  const amount = cols.amount >= 0 ? row[cols.amount] : '';
+  const unit = cols.unit >= 0 ? row[cols.unit] : '';
+
+  const hasItem = itemNo !== '' && itemNo !== null && itemNo !== undefined;
+  const hasDesc = desc !== '' && desc !== null && desc !== undefined;
+  const hasQty = toNumber(qty) !== null;
+  const hasRate = toNumber(rate) !== null || isTextToken(rate);
+  const rateIsText = isTextToken(rate) && toNumber(rate) === null;
+  const amountIsText = isTextToken(amount) && toNumber(amount) === null;
+
+  let kind;
+  if (!hasItem && !hasDesc) kind = 'empty';
+  else if (!hasQty && hasDesc && !hasItem) kind = 'header';
+  else if (rateIsText || amountIsText) kind = 'text';
+  else if (hasQty || hasItem) kind = 'item';
+  else kind = 'header';
+
+  return { itemNo, desc, unit, qty, rate, amount, kind, hasItem, hasDesc, hasQty };
+}
+
+/* ---------- Matching engine ---------- */
+function matchSheet(clientSheet, ccsSheet, clientCols, ccsCols) {
+  const clientHdr = clientSheet.headerRow >= 0 ? clientSheet.headerRow : -1;
+  const ccsHdr = ccsSheet.headerRow >= 0 ? ccsSheet.headerRow : -1;
+  // Classify rows, but force pre-header rows (and the header row itself) to 'empty'
+  const clientClass = clientSheet.rows.map((r, i) => {
+    if (i <= clientHdr) return { itemNo:'', desc:'', unit:'', qty:'', rate:'', amount:'', kind:'empty', hasItem:false, hasDesc:false, hasQty:false };
+    return classifyRow(r, clientCols);
+  });
+  const ccsClass = ccsSheet.rows.map((r, i) => {
+    if (i <= ccsHdr) return { itemNo:'', desc:'', unit:'', qty:'', rate:'', amount:'', kind:'empty', hasItem:false, hasDesc:false, hasQty:false };
+    return classifyRow(r, ccsCols);
+  });
+
+  // Build CCS lookups
+  const ccsByItem = new Map();
+  const ccsByDesc = new Map();
+  ccsClass.forEach((info, idx) => {
+    if (info.kind !== 'item' && info.kind !== 'text') return;
+    if (info.hasItem) {
+      const key = normItem(info.itemNo);
+      if (key) {
+        if (!ccsByItem.has(key)) ccsByItem.set(key, []);
+        ccsByItem.get(key).push(idx);
+      }
+    }
+    if (info.hasDesc) {
+      const key = normDesc(info.desc);
+      if (key) {
+        if (!ccsByDesc.has(key)) ccsByDesc.set(key, []);
+        ccsByDesc.get(key).push(idx);
+      }
+    }
+  });
+
+  const taken = new Set();
+  const rows = [];
+
+  clientClass.forEach((info, cIdx) => {
+    if (info.kind !== 'item' && info.kind !== 'text') {
+      rows.push({ clientIdx: cIdx, ccsIdx: null, confidence: 'na', kind: info.kind, method: null });
+      return;
+    }
+    let best = null;
+
+    // 1. exact item no
+    if (info.hasItem) {
+      const key = normItem(info.itemNo);
+      const cands = ccsByItem.get(key) || [];
+      for (const idx of cands) {
+        if (taken.has(idx)) continue;
+        // also check desc similarity (safety)
+        const sim = info.hasDesc && ccsClass[idx].hasDesc
+          ? similarity(normDesc(info.desc), normDesc(ccsClass[idx].desc))
+          : 1;
+        if (sim >= 0.4) { best = { idx, confidence: 'high', method: 'itemNo', sim }; break; }
+      }
+    }
+
+    // 2. exact description
+    if (!best && info.hasDesc) {
+      const key = normDesc(info.desc);
+      const cands = ccsByDesc.get(key) || [];
+      for (const idx of cands) {
+        if (taken.has(idx)) continue;
+        best = { idx, confidence: 'high', method: 'descExact', sim: 1 };
+        break;
+      }
+    }
+
+    // 3. fuzzy description (positional window)
+    if (!best && info.hasDesc) {
+      const key = normDesc(info.desc);
+      if (key.length >= 5) {
+        let bestSim = 0.5; let bestIdx = -1;
+        // Search the whole sheet; match may be anywhere, not just nearby rows
+        for (let idx = 0; idx < ccsClass.length; idx++) {
+          if (taken.has(idx)) continue;
+          if (ccsClass[idx].kind !== 'item' && ccsClass[idx].kind !== 'text') continue;
+          if (!ccsClass[idx].hasDesc) continue;
+          const sim = similarity(key, normDesc(ccsClass[idx].desc));
+          if (sim > bestSim) { bestSim = sim; bestIdx = idx; }
+        }
+        if (bestIdx >= 0) best = { idx: bestIdx, confidence: bestSim > 0.8 ? 'high' : bestSim > 0.65 ? 'medium' : 'low', method: 'fuzzy', sim: bestSim };
+      }
+    }
+
+    if (best) {
+      taken.add(best.idx);
+      rows.push({
+        clientIdx: cIdx,
+        ccsIdx: best.idx,
+        confidence: best.confidence,
+        method: best.method,
+        similarity: best.sim,
+        kind: info.kind,
+      });
+    } else {
+      rows.push({ clientIdx: cIdx, ccsIdx: null, confidence: 'none', method: null, kind: info.kind });
+    }
+  });
+
+  // Unmatched CCS items
+  const unmatchedCcs = [];
+  ccsClass.forEach((info, idx) => {
+    if (info.kind !== 'item') return;
+    if (taken.has(idx)) return;
+    unmatchedCcs.push(idx);
+  });
+
+  return { rows, unmatchedCcs };
+}
+
+/* ---------- Router ---------- */
+function render() {
+  const key = S.steps[S.step].key;
+  const fn = {
+    upload: renderUpload,
+    mapSheets: renderMapSheets,
+    mapCols: renderMapCols,
+    match: renderMatch,
+    additions: renderAdditions,
+    verify: renderVerify,
+    export: renderExport,
+  }[key];
+  renderStepper();
+  renderFooter();
+  $('#main').innerHTML = '';
+  try {
+    fn();
+  } catch (e) {
+    console.error('Render error at step', key, e);
+    $('#main').innerHTML = `
+      <div class="page-head">
+        <h1 class="page-title">Something went wrong on this step</h1>
+        <p class="page-desc"><strong>${esc(e.message || String(e))}</strong></p>
+      </div>
+      <div class="callout warn">
+        Click <strong>← Back</strong> to return to the previous step, or hit <strong>Reset</strong> in the top-right to start fresh. The full error has been logged to your browser console (F12 → Console).
+      </div>
+      <pre style="margin-top:16px; padding:12px; background:var(--shade); font-size:11px; border-radius:4px; overflow:auto; max-height:200px; font-family:var(--mono);">${esc(e.stack || '')}</pre>
+    `;
+    toast('Error: ' + (e.message || String(e)), 'err');
+  }
+}
+
+function renderStepper() {
+  const host = $('#stepper');
+  host.innerHTML = S.steps.map((s, i) => `
+    <div class="step ${i===S.step?'active':''} ${i<S.step?'done':''} ${i<=S.step?'clickable':''}" data-step="${i}">
+      <span class="step-num">${i<S.step?'✓':(i+1)}</span>
+      <span>${s.label}</span>
+    </div>
+  `).join('');
+  host.querySelectorAll('.step.clickable').forEach(el => {
+    el.onclick = () => { S.step = parseInt(el.dataset.step); render(); };
+  });
+}
+
+function renderFooter() {
+  $('#footerInfo').innerHTML = `Step <span class="em">${S.step+1}</span> of <span class="em">${S.steps.length}</span> — <span class="em">${S.steps[S.step].label}</span>`;
+  $('#btnPrev').disabled = S.step === 0;
+  const can = canAdvance();
+  $('#btnNext').disabled = !can;
+  $('#btnNext').textContent = S.step === S.steps.length - 1 ? 'Done' : 'Continue →';
+  $('#btnNext').title = can ? '' : whyCannotAdvance();
+}
+
+function whyCannotAdvance() {
+  const k = S.steps[S.step].key;
+  if (k === 'upload') return 'Upload both the Client BOQ and the CCS export.';
+  if (k === 'mapSheets') return 'At least one Client sheet must be paired with a CCS sheet.';
+  if (k === 'mapCols') {
+    const missing = S.sheetMap.filter(m => m.ccsSheet).filter(m => {
+      const c = S.colMap[m.clientSheet]; const x = S.colMap[m.ccsSheet];
+      return !c || !x || !(c.desc >= 0) || !(x.desc >= 0) || !(x.rate >= 0);
+    });
+    if (missing.length) return 'Map Description (both sides) and Rate (CCS) for: ' + missing.map(m => m.clientSheet).join(', ');
+  }
+  return '';
+}
+
+function canAdvance() {
+  const k = S.steps[S.step].key;
+  if (k === 'upload') return !!S.client && !!S.ccs;
+  if (k === 'mapSheets') return S.sheetMap.length > 0 && S.sheetMap.some(m => m.ccsSheet);
+  if (k === 'mapCols') {
+    return S.sheetMap.filter(m => m.ccsSheet).every(m => {
+      const c = S.colMap[m.clientSheet];
+      const x = S.colMap[m.ccsSheet];
+      return c && x && c.desc >= 0 && x.desc >= 0 && x.rate >= 0;
+    });
+  }
+  return true;
+}
+
+/* =====================================================================
+   STEP 1: UPLOAD
+   ===================================================================== */
+function renderUpload() {
+  const main = $('#main');
+  main.innerHTML = `
+    <div class="page-head">
+      <div class="page-eyebrow">Step 01</div>
+      <h1 class="page-title">Read me first, then upload</h1>
+      <p class="page-desc">This tool transfers <strong>rates</strong> from a CCS (Candy) priced export into a <strong>Client BOQ</strong> while keeping the client's original layout, formulas, and formatting exactly as-is.</p>
+    </div>
+
+    <div class="card" style="padding:20px; margin-top:8px;">
+      <div style="font-size:13px; font-weight:600; margin-bottom:12px;">Before you upload, please make sure:</div>
+      <ol class="read-me-rules">
+        <li><strong>The Client BOQ has no pricing.</strong> Just descriptions, units, and quantities. The Rate column should be blank (or contain text tokens like "Included" / "Excluded" / "By Client" — those are preserved).</li>
+        <li><strong>The CCS export has pricing.</strong> All rates filled in, from Candy's "Export to Excel" function.</li>
+        <li><strong>Both files have the same sheet structure.</strong> Same number of elemental sheets, in the same order (e.g. Bill 1 — Civil, Bill 2 — MEP, Bill 3 — Finishes). Main/Sub-summary sheets are okay to keep — you'll skip them in Step 2.</li>
+        <li><strong>Do not change the bill item order</strong> between the Client BOQ and the CCS export. The matching engine relies on items being in the same order across both files.</li>
+        <li><strong>If you have items in CCS that don't exist in the Client BOQ:</strong>
+          <ul style="margin-top:6px;">
+            <li>If they fit <em>between</em> existing items in a specific section → add them to the Client BOQ first (no pricing), then re-upload. Both BOQs will then be aligned, and the tool will price them automatically.</li>
+            <li>If they don't fit anywhere specific → leave them as-is. The tool will let you put them in a separate "ADDITIONAL ITEMS" sheet at the end of the workbook (Step 5).</li>
+          </ul>
+        </li>
+        <li><strong>Both files should be .xlsx</strong> (Excel 2007+). Older .xls is supported but format preservation may be limited.</li>
+      </ol>
+    </div>
+
+    <div class="drop-grid mt-6">
+      <div class="dropzone ${S.client?'loaded':''}" id="dzClient">
+        <input type="file" id="fileClient" accept=".xlsx,.xlsm,.xls" />
+        <svg class="dz-icon ${S.client?'ok':''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/>
+          <polyline points="13 2 13 9 20 9"/>
+        </svg>
+        <div class="dropzone-label">Destination format · no pricing</div>
+        <div class="dropzone-title">Client BOQ</div>
+        ${S.client
+          ? `<div class="dropzone-file">${esc(S.client.name)} · ${S.client.sheets.length} sheet(s)</div>
+             <button class="btn ghost xs" id="btnClientClear">Clear</button>`
+          : `<div class="dropzone-hint">Drop .xlsx here or <u>browse</u></div>`}
+      </div>
+
+      <div class="dropzone ${S.ccs?'loaded':''}" id="dzCcs">
+        <input type="file" id="fileCcs" accept=".xlsx,.xlsm,.xls" />
+        <svg class="dz-icon ${S.ccs?'ok':''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <div class="dropzone-label">Priced source · with pricing</div>
+        <div class="dropzone-title">CCS Export</div>
+        ${S.ccs
+          ? `<div class="dropzone-file">${esc(S.ccs.name)} · ${S.ccs.sheets.length} sheet(s)</div>
+             <button class="btn ghost xs" id="btnCcsClear">Clear</button>`
+          : `<div class="dropzone-hint">Drop .xlsx here or <u>browse</u></div>`}
+      </div>
+    </div>
+
+    ${(S.client || S.ccs) ? `
+      <div class="panel mt-6">
+        <div class="panel-head"><div class="panel-title">Sheet Overview</div></div>
+        <div class="panel-body">
+          <div class="row gap-lg" style="flex-wrap:wrap;">
+            ${S.client ? renderSheetSummary('Client BOQ', S.client) : ''}
+            ${S.ccs ? renderSheetSummary('CCS Export', S.ccs) : ''}
+          </div>
+        </div>
+      </div>` : ''}
+  `;
+
+  const wireDZ = (id, inputId, clearId, setter) => {
+    const dz = $('#'+id);
+    const input = $('#'+inputId);
+    dz.onclick = (e) => { if (e.target.tagName !== 'BUTTON') input.click(); };
+    dz.ondragover = e => { e.preventDefault(); dz.classList.add('dragover'); };
+    dz.ondragleave = () => dz.classList.remove('dragover');
+    dz.ondrop = async e => {
+      e.preventDefault(); dz.classList.remove('dragover');
+      if (e.dataTransfer.files[0]) await loadFile(e.dataTransfer.files[0], setter);
+    };
+    input.onchange = async e => { if (e.target.files[0]) await loadFile(e.target.files[0], setter); };
+    const clear = $('#'+clearId);
+    if (clear) clear.onclick = (e) => { e.stopPropagation(); setter(null); render(); };
+  };
+  wireDZ('dzClient', 'fileClient', 'btnClientClear', (v) => { S.client = v; });
+  wireDZ('dzCcs',    'fileCcs',    'btnCcsClear',    (v) => { S.ccs = v; });
+}
+
+async function loadFile(file, setter) {
+  try {
+    const data = await readExcel(file);
+    setter(data);
+    // initialize sheet mapping
+    if (S.client && S.ccs && !S.sheetMap.length) autoMapSheets();
+    // initialize col maps
+    if (S.client) S.client.sheets.forEach(s => {
+      if (!S.colMap[s.name]) S.colMap[s.name] = detectColumns(s.rows, s.headerRow);
+    });
+    if (S.ccs) S.ccs.sheets.forEach(s => {
+      if (!S.colMap[s.name]) S.colMap[s.name] = detectColumns(s.rows, s.headerRow);
+    });
+    toast(`Loaded ${file.name}`, 'ok');
+    render();
+  } catch (e) {
+    console.error(e);
+    toast('Failed to read file: ' + e.message, 'err');
+  }
+}
+
+function renderSheetSummary(label, file) {
+  return `
+    <div style="flex:1; min-width:260px;">
+      <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.12em; color:var(--muted); margin-bottom:8px; font-weight:600;">${esc(label)}</div>
+      <div style="font-family:'JetBrains Mono',monospace; font-size:12px; margin-bottom:4px;">${esc(file.name)}</div>
+      <div class="row gap-sm" style="flex-wrap:wrap;">
+        ${file.sheets.map(s => `<span class="tag-chip">${esc(s.name)} · ${s.rows.length} rows</span>`).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function autoMapSheets() {
+  if (!S.client || !S.ccs) return;
+  const ccsSheets = S.ccs.sheets.map(s => s.name);
+  // First pass: name-similarity match (greedy, no reuse)
+  const used = new Set();
+  S.sheetMap = S.client.sheets.map((c, ci) => {
+    const norm = normDesc(c.name);
+    let bestIdx = -1, bestSim = 0;
+    ccsSheets.forEach((n, i) => {
+      if (used.has(i)) return;
+      const s = similarity(norm, normDesc(n));
+      if (s > bestSim) { bestSim = s; bestIdx = i; }
+    });
+    if (bestSim > 0.5 && bestIdx >= 0) {
+      used.add(bestIdx);
+      return { clientSheet: c.name, ccsSheet: ccsSheets[bestIdx], include: true };
+    }
+    // Fallback: positional (same index) if not yet used
+    if (ci < ccsSheets.length && !used.has(ci)) {
+      used.add(ci);
+      return { clientSheet: c.name, ccsSheet: ccsSheets[ci], include: true };
+    }
+    // Fallback: first unused, else null
+    for (let i = 0; i < ccsSheets.length; i++) {
+      if (!used.has(i)) { used.add(i); return { clientSheet: c.name, ccsSheet: ccsSheets[i], include: true }; }
+    }
+    return { clientSheet: c.name, ccsSheet: null, include: false };
+  });
+}
+
+/* =====================================================================
+   STEP 2: MAP SHEETS
+   ===================================================================== */
+function renderMapSheets() {
+  const main = $('#main');
+  if (!S.client || !S.ccs) { main.innerHTML = '<p>Load both files first.</p>'; return; }
+
+  main.innerHTML = `
+    <div class="page-head">
+      <div class="page-eyebrow">Step 02</div>
+      <h1 class="page-title">Map sheets between files</h1>
+      <p class="page-desc">Pair each Client BOQ sheet with the corresponding CCS sheet. Auto-detected pairings are shown — verify or adjust. Skip any sheet you don't want in the output.</p>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Sheet Pairings</div>
+        <div class="row gap-sm">
+          <button class="btn ghost sm" id="btnAutoMap">Auto-map</button>
+        </div>
+      </div>
+      <div>
+        <div class="sheet-map-row" style="background:var(--shade); font-size:11px; text-transform:uppercase; letter-spacing:0.1em; color:var(--muted); font-weight:600;">
+          <div>Client BOQ Sheet</div>
+          <div class="arrow-cell">→</div>
+          <div>CCS Sheet</div>
+        </div>
+        ${S.sheetMap.map((m, i) => `
+          <div class="sheet-map-row">
+            <div class="sheet-pill">${esc(m.clientSheet)}</div>
+            <div class="arrow-cell">→</div>
+            <select class="select sm" data-idx="${i}">
+              <option value="">— Skip —</option>
+              ${S.ccs.sheets.map(cs => `
+                <option value="${esc(cs.name)}" ${cs.name === m.ccsSheet ? 'selected' : ''}>${esc(cs.name)}</option>`).join('')}
+            </select>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="callout mt-6">
+      If a Client sheet has no CCS counterpart (e.g. instructions, cover page, preliminaries handled separately), set it to <strong>Skip</strong>. Skipped sheets will be passed through unchanged.
+    </div>
+  `;
+
+  main.querySelectorAll('select[data-idx]').forEach(sel => {
+    sel.onchange = (e) => {
+      const i = parseInt(e.target.dataset.idx);
+      S.sheetMap[i].ccsSheet = e.target.value || null;
+      S.sheetMap[i].include = !!e.target.value;
+      renderFooter();
+    };
+  });
+  $('#btnAutoMap').onclick = () => { autoMapSheets(); render(); };
+}
+
+/* =====================================================================
+   STEP 3: MAP COLUMNS
+   ===================================================================== */
+function renderMapCols() {
+  const main = $('#main');
+  const pairs = S.sheetMap.filter(m => m.ccsSheet);
+
+  main.innerHTML = `
+    <div class="page-head">
+      <div class="page-eyebrow">Step 03</div>
+      <h1 class="page-title">Map columns for each sheet</h1>
+      <p class="page-desc">Confirm which column holds the Item No., Description, Unit, Qty, Rate and Amount. Auto-detected mappings are shown — override any that are wrong.</p>
+    </div>
+
+    ${pairs.map((pair, pi) => renderColPair(pair, pi)).join('')}
+
+    <div class="callout mt-6 warn">
+      <strong>Required:</strong> At minimum, a Description column (both sides) and a Rate column (CCS side) must be mapped. Item No. is strongly recommended for accurate matching.
+    </div>
+  `;
+
+  // wire selects
+  main.querySelectorAll('select[data-col-map]').forEach(sel => {
+    sel.onchange = (e) => {
+      const [sheet, field] = e.target.dataset.colMap.split('|');
+      if (!S.colMap[sheet]) S.colMap[sheet] = {};
+      S.colMap[sheet][field] = parseInt(e.target.value);
+      renderFooter();
+    };
+  });
+}
+
+function renderColPair(pair, pi) {
+  const clientSheet = S.client.sheets.find(s => s.name === pair.clientSheet);
+  const ccsSheet = S.ccs.sheets.find(s => s.name === pair.ccsSheet);
+  if (!clientSheet || !ccsSheet) return '';
+  const cMap = S.colMap[clientSheet.name] || {};
+  const xMap = S.colMap[ccsSheet.name] || {};
+
+  const fields = [
+    { key: 'itemNo', label: 'Item No.', hint: 'Reference or line number' },
+    { key: 'desc', label: 'Description', hint: 'Item description', required: true },
+    { key: 'unit', label: 'Unit', hint: 'UoM: No, m², m, LS' },
+    { key: 'qty', label: 'Quantity', hint: 'Measured quantity' },
+    { key: 'rate', label: 'Rate', hint: 'Unit price' },
+    { key: 'amount', label: 'Amount', hint: 'Qty × Rate (total)' },
+  ];
+
+  const colOptions = (sheet, idx) => {
+    const header = sheet.rows[sheet.headerRow] || [];
+    let opts = '<option value="-1">— None —</option>';
+    const colCount = Math.max(header.length, ...sheet.rows.slice(0, 5).map(r => r.length));
+    for (let c = 0; c < colCount; c++) {
+      const h = header[c] ? String(header[c]).trim() : '';
+      const label = h || `Column ${colLabel(c)}`;
+      opts += `<option value="${c}" ${c === idx ? 'selected' : ''}>${esc(label)} [${colLabel(c)}]</option>`;
+    }
+    return opts;
+  };
+
+  return `
+    <details class="block" ${pi === 0 ? 'open' : ''}>
+      <summary>
+        <span class="tag-chip">${esc(pair.clientSheet)}</span>
+        <span style="color:var(--muted);">⇄</span>
+        <span class="tag-chip">${esc(pair.ccsSheet)}</span>
+        <span style="flex:1;"></span>
+        <span class="badge soft-info">Header row: client #${clientSheet.headerRow+1} · ccs #${ccsSheet.headerRow+1}</span>
+      </summary>
+      <div class="block-body">
+        <div class="col-map-grid" style="font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:0.12em; color:var(--muted); border-bottom:1px solid var(--hair-strong);">
+          <div>Field</div>
+          <div>Client BOQ Column</div>
+          <div>CCS Column</div>
+        </div>
+        ${fields.map(f => `
+          <div class="col-map-grid">
+            <div class="col-map-lbl">
+              ${esc(f.label)} ${f.required ? '<span style="color:var(--accent);">*</span>' : ''}
+              <span class="hint">${esc(f.hint)}</span>
+            </div>
+            <select class="select sm" data-col-map="${esc(clientSheet.name)}|${f.key}">
+              ${colOptions(clientSheet, cMap[f.key] ?? -1)}
+            </select>
+            <select class="select sm" data-col-map="${esc(ccsSheet.name)}|${f.key}">
+              ${colOptions(ccsSheet, xMap[f.key] ?? -1)}
+            </select>
+          </div>
+        `).join('')}
+      </div>
+    </details>
+  `;
+}
+
+function colLabel(n) {
+  let s = '';
+  n = n + 1;
+  while (n > 0) {
+    const m = (n - 1) % 26;
+    s = String.fromCharCode(65 + m) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+
+/* =====================================================================
+   STEP 4: REVIEW MATCHES
+   ===================================================================== */
+let activeMatchTab = 0;
+
+function runAllMatches() {
+  S.matches = {};
+  S.sheetMap.forEach(m => {
+    if (!m.ccsSheet) return;
+    const cs = S.client.sheets.find(s => s.name === m.clientSheet);
+    const xs = S.ccs.sheets.find(s => s.name === m.ccsSheet);
+    if (!cs || !xs) return;
+    S.matches[m.clientSheet] = matchSheet(cs, xs, S.colMap[cs.name], S.colMap[xs.name]);
+  });
+}
+
+function renderMatch() {
+  const main = $('#main');
+  const pairs = S.sheetMap.filter(m => m.ccsSheet);
+  if (!Object.keys(S.matches).length) runAllMatches();
+
+  const stats = computeMatchStats();
+
+  main.innerHTML = `
+    <div class="page-head">
+      <div class="page-eyebrow">Step 04</div>
+      <h1 class="page-title">Review the matching</h1>
+      <p class="page-desc">Each Client BOQ row is shown with its matched CCS rate. Override any match by using the controls in the row. Items only in CCS (not in Client) will be handled in the next step.</p>
+    </div>
+
+    <div class="stats mb-6">
+      <div class="stat">
+        <div class="stat-label">Sheets Processed</div>
+        <div class="stat-value">${stats.sheets}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Matched Items</div>
+        <div class="stat-value ok">${stats.matched}</div>
+        <div class="stat-sub">of ${stats.totalClient} client items</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Unmatched Items</div>
+        <div class="stat-value ${stats.unmatched>0?'warn':''}">${stats.unmatched}</div>
+        <div class="stat-sub">need manual action</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Text Entries</div>
+        <div class="stat-value info">${stats.text}</div>
+        <div class="stat-sub">Included/Excluded</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Additional (CCS only)</div>
+        <div class="stat-value ${stats.additions>0?'err':''}">${stats.additions}</div>
+        <div class="stat-sub">will be inserted</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Est. Total Value</div>
+        <div class="stat-value">${fmt(stats.totalAmount, 0)}</div>
+        <div class="stat-sub">${S.options.currency}</div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      ${pairs.map((p, i) => {
+        const m = S.matches[p.clientSheet];
+        const matched = (m?.rows || []).filter(r => r.ccsIdx !== null).length;
+        const unmatched = (m?.rows || []).filter(r => (r.kind==='item' || r.kind==='text') && r.ccsIdx === null).length;
+        return `<button class="tab ${i===activeMatchTab?'active':''}" data-tab="${i}">
+          ${esc(p.clientSheet)}
+          <span class="count">${matched}/${matched+unmatched}</span>
+        </button>`;
+      }).join('')}
+    </div>
+
+    <div id="matchTabContent"></div>
+  `;
+
+  main.querySelectorAll('.tab[data-tab]').forEach(b => {
+    b.onclick = () => { activeMatchTab = parseInt(b.dataset.tab); render(); };
+  });
+
+  renderMatchTab(pairs[activeMatchTab]);
+}
+
+function computeMatchStats() {
+  let matched = 0, unmatched = 0, text = 0, additions = 0, totalClient = 0, totalAmount = 0;
+  const sheets = S.sheetMap.filter(m => m.ccsSheet).length;
+
+  S.sheetMap.forEach(m => {
+    if (!m.ccsSheet) return;
+    const mt = S.matches[m.clientSheet];
+    if (!mt) return;
+    const cs = S.client && S.client.sheets ? S.client.sheets.find(s => s.name === m.clientSheet) : null;
+    const xs = S.ccs && S.ccs.sheets ? S.ccs.sheets.find(s => s.name === m.ccsSheet) : null;
+    if (!cs || !xs) return;
+    const cCols = S.colMap[cs.name];
+    const xCols = S.colMap[xs.name];
+    if (!cCols || !xCols) return;
+
+    mt.rows.forEach(r => {
+      if (r.kind !== 'item' && r.kind !== 'text') return;
+      totalClient++;
+      if (r.kind === 'text') { text++; return; }
+      if (r.ccsIdx !== null) {
+        matched++;
+        const cRow = cs.rows[r.clientIdx] || [];
+        const xRow = xs.rows[r.ccsIdx] || [];
+        const qty = toNumber(cRow[cCols.qty]);
+        const rate = toNumber(xRow[xCols.rate]);
+        if (qty !== null && rate !== null) totalAmount += qty * rate;
+        else {
+          const amt = toNumber(xRow[xCols.amount]);
+          if (amt !== null) totalAmount += amt;
+        }
+      } else unmatched++;
+    });
+    additions += mt.unmatchedCcs.length;
+  });
+
+  return { sheets, matched, unmatched, text, additions, totalClient, totalAmount };
+}
+
+function renderMatchTab(pair) {
+  if (!pair) return;
+  const host = $('#matchTabContent');
+  const cs = S.client.sheets.find(s => s.name === pair.clientSheet);
+  const xs = S.ccs.sheets.find(s => s.name === pair.ccsSheet);
+  const cCols = S.colMap[cs.name];
+  const xCols = S.colMap[xs.name];
+  const match = S.matches[pair.clientSheet];
+  if (!match) return;
+
+  host.innerHTML = `
+    <div class="toolbar">
+      <input class="search" id="matchSearch" placeholder="Filter rows... (description, item no.)" />
+      <button class="btn ghost xs" data-filter="all">All</button>
+      <button class="btn ghost xs" data-filter="matched">Matched</button>
+      <button class="btn ghost xs" data-filter="unmatched">Unmatched</button>
+      <button class="btn ghost xs" data-filter="text">Text</button>
+      <div class="spacer"></div>
+      <span class="legend">
+        <span><span class="legend-dot" style="background:var(--ok-soft); border:1px solid var(--ok);"></span>Matched</span>
+        <span><span class="legend-dot" style="background:var(--warn-soft); border:1px solid var(--warn);"></span>Unmatched</span>
+        <span><span class="legend-dot" style="background:var(--info-soft); border:1px solid var(--info);"></span>Text</span>
+        <span><span class="legend-dot" style="background:var(--shade-2);"></span>Header</span>
+      </span>
+    </div>
+
+    <div class="tbl-wrap" style="max-height: 60vh; overflow-y: auto;">
+      <table class="tbl" id="matchTable">
+        <thead>
+          <tr>
+            <th style="width:48px;">#</th>
+            <th style="width:80px;">Item No.</th>
+            <th>Description</th>
+            <th style="width:60px;">Unit</th>
+            <th style="width:80px;" class="num">Qty</th>
+            <th style="width:90px;" class="num">Rate (CCS)</th>
+            <th style="width:110px;" class="num">Amount</th>
+            <th style="width:120px;">Match</th>
+            <th style="width:90px;"></th>
+          </tr>
+        </thead>
+        <tbody id="matchTbody">
+          ${renderMatchRows(cs, xs, cCols, xCols, match)}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  // filters
+  let filter = 'all';
+  const applyFilter = () => {
+    const q = $('#matchSearch').value.toLowerCase();
+    $$('#matchTbody tr').forEach(tr => {
+      const txt = tr.textContent.toLowerCase();
+      const kind = tr.dataset.kind;
+      let show = !q || txt.includes(q);
+      if (show && filter !== 'all') {
+        if (filter === 'matched') show = tr.dataset.matched === 'yes';
+        if (filter === 'unmatched') show = tr.dataset.matched === 'no' && (kind === 'item');
+        if (filter === 'text') show = kind === 'text';
+      }
+      tr.style.display = show ? '' : 'none';
+    });
+  };
+  $('#matchSearch').oninput = applyFilter;
+  host.querySelectorAll('button[data-filter]').forEach(b => {
+    b.onclick = () => { filter = b.dataset.filter; applyFilter(); };
+  });
+
+  // row interactions
+  host.querySelectorAll('button[data-act]').forEach(b => {
+    b.onclick = () => {
+      const act = b.dataset.act;
+      const clientIdx = parseInt(b.dataset.client);
+      const row = match.rows.find(r => r.clientIdx === clientIdx);
+      if (act === 'unmatch') {
+        row.ccsIdx = null;
+        row.confidence = 'none';
+        row.method = 'manual-unmatch';
+      } else if (act === 'match') {
+        openManualMatch(pair.clientSheet, clientIdx);
+        return;
+      } else if (act === 'override') {
+        openOverrideRate(pair.clientSheet, clientIdx);
+        return;
+      }
+      renderMatch();
+    };
+  });
+}
+
+function renderMatchRows(cs, xs, cCols, xCols, match) {
+  return match.rows.map(r => {
+    const cRow = cs.rows[r.clientIdx] || [];
+    const itemNo = cCols.itemNo >= 0 ? cRow[cCols.itemNo] : '';
+    const desc = cCols.desc >= 0 ? cRow[cCols.desc] : '';
+    const unit = cCols.unit >= 0 ? cRow[cCols.unit] : '';
+    const qty = cCols.qty >= 0 ? cRow[cCols.qty] : '';
+
+    let rateCell = '', amountCell = '', matchCell = '', actionCell = '';
+    let cls = '';
+
+    if (r.kind === 'empty') { cls = 'row-empty'; matchCell = '—'; }
+    else if (r.kind === 'header') { cls = 'row-header'; matchCell = 'Section header'; }
+    else if (r.kind === 'text') {
+      cls = 'row-text';
+      const rate = cCols.rate >= 0 ? cRow[cCols.rate] : '';
+      const amount = cCols.amount >= 0 ? cRow[cCols.amount] : '';
+      rateCell = esc(String(rate || ''));
+      amountCell = esc(String(amount || ''));
+      matchCell = `<span class="badge soft-info">TEXT · kept as-is</span>`;
+    }
+    else if (r.ccsIdx !== null) {
+      cls = 'row-matched';
+      const xRow = xs.rows[r.ccsIdx];
+      const rate = r.overrideRate !== undefined ? r.overrideRate : toNumber(xRow[xCols.rate]);
+      const qtyN = toNumber(qty);
+      let amount = null;
+      if (r.overrideAmount !== undefined) amount = r.overrideAmount;
+      else if (qtyN !== null && rate !== null) amount = qtyN * rate;
+      else amount = toNumber(xRow[xCols.amount]);
+
+      rateCell = isTextToken(xRow[xCols.rate]) && rate === null
+        ? esc(String(xRow[xCols.rate]))
+        : `${fmt(rate, 2)}`;
+      amountCell = amount !== null ? fmt(amount, 2) : '';
+
+      const confBadge = r.confidence === 'high'
+        ? `<span class="badge ok">HIGH</span>`
+        : r.confidence === 'medium'
+          ? `<span class="badge warn">MED ${r.similarity?Math.round(r.similarity*100):''}%</span>`
+          : `<span class="badge neutral">${esc(r.confidence||'')}</span>`;
+      const methodLabel = { itemNo: 'Item No.', descExact: 'Desc', fuzzy: 'Fuzzy', manual: 'Manual' }[r.method] || r.method;
+      matchCell = `${confBadge} <span style="font-size:10.5px; color:var(--muted);">${esc(methodLabel||'')}</span>`;
+      actionCell = `
+        <div class="match-controls">
+          <button class="btn ghost xs" data-act="override" data-client="${r.clientIdx}" title="Override rate">Edit</button>
+          <button class="btn ghost xs" data-act="unmatch" data-client="${r.clientIdx}" title="Break match">✕</button>
+        </div>`;
+    }
+    else if (r.kind === 'item') {
+      cls = 'row-unmatched';
+      matchCell = `<span class="badge soft-warn">UNMATCHED</span>`;
+      actionCell = `<button class="btn ghost xs" data-act="match" data-client="${r.clientIdx}">Link…</button>`;
+    }
+
+    return `
+      <tr class="${cls}" data-kind="${r.kind}" data-matched="${r.ccsIdx!==null?'yes':'no'}">
+        <td class="mono" style="color:var(--muted); font-size:11px;">${r.clientIdx+1}</td>
+        <td class="mono">${esc(itemNo)}</td>
+        <td class="desc-cell">${esc(desc)}</td>
+        <td>${esc(unit)}</td>
+        <td class="num">${fmt(toNumber(qty), 2) || esc(qty)}</td>
+        <td class="num">${rateCell}</td>
+        <td class="num">${amountCell}</td>
+        <td>${matchCell}</td>
+        <td>${actionCell}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function openManualMatch(clientSheet, clientIdx) {
+  const pair = S.sheetMap.find(m => m.clientSheet === clientSheet);
+  const cs = S.client.sheets.find(s => s.name === clientSheet);
+  const xs = S.ccs.sheets.find(s => s.name === pair.ccsSheet);
+  const cCols = S.colMap[cs.name];
+  const xCols = S.colMap[xs.name];
+  const cRow = cs.rows[clientIdx];
+  const match = S.matches[clientSheet];
+
+  const taken = new Set(match.rows.filter(r => r.ccsIdx !== null && r.clientIdx !== clientIdx).map(r => r.ccsIdx));
+
+  // suggestions ranked by similarity to desc
+  const targetDesc = normDesc(cRow[cCols.desc] || '');
+  const targetItem = normItem(cRow[cCols.itemNo] || '');
+  const candidates = xs.rows.map((row, idx) => {
+    const info = classifyRow(row, xCols);
+    if (info.kind !== 'item' && info.kind !== 'text') return null;
+    const descSim = similarity(targetDesc, normDesc(info.desc));
+    const itemEq = targetItem && normItem(info.itemNo) === targetItem;
+    const score = itemEq ? 2 + descSim : descSim;
+    return { idx, row, info, score, taken: taken.has(idx) };
+  }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, 40);
+
+  const body = `
+    <div style="margin-bottom:12px;">
+      <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.12em; color:var(--muted); margin-bottom:4px;">Client row</div>
+      <div style="padding:10px; background:var(--shade); border:1px solid var(--hair);">
+        <strong>${esc(cRow[cCols.itemNo] || '')}</strong> — ${esc(cRow[cCols.desc] || '')}
+      </div>
+    </div>
+    <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.12em; color:var(--muted); margin-bottom:4px;">Pick a CCS row</div>
+    <input class="input" id="manualSearch" placeholder="Search CCS rows..." style="margin-bottom:8px;" />
+    <div style="max-height:45vh; overflow-y:auto; border:1px solid var(--hair);">
+      <table class="tbl">
+        <thead><tr><th>#</th><th>Item</th><th>Desc</th><th class="num">Qty</th><th class="num">Rate</th><th></th></tr></thead>
+        <tbody id="manualCands">
+          ${candidates.map(c => `
+            <tr class="${c.taken?'row-empty':''}" data-ccs="${c.idx}" data-search="${esc((c.info.itemNo||'')+' '+(c.info.desc||'')).toLowerCase()}">
+              <td class="mono" style="font-size:11px;">${c.idx+1}</td>
+              <td class="mono" style="font-size:11px;">${esc(c.info.itemNo)}</td>
+              <td class="desc-cell" style="max-width:240px;">${esc(c.info.desc)}</td>
+              <td class="num">${fmt(toNumber(c.info.qty))}</td>
+              <td class="num">${fmt(toNumber(c.info.rate))}</td>
+              <td>${c.taken ? '<span class="badge soft-warn">Taken</span>' : `<button class="btn sm" data-pick="${c.idx}">Link</button>`}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  const m = modal({ title: 'Manual match', body, actions: '' });
+  m.root.querySelector('#manualSearch').oninput = (e) => {
+    const q = e.target.value.toLowerCase();
+    m.root.querySelectorAll('#manualCands tr').forEach(tr => {
+      tr.style.display = !q || tr.dataset.search.includes(q) ? '' : 'none';
+    });
+  };
+  m.root.querySelectorAll('button[data-pick]').forEach(b => {
+    b.onclick = () => {
+      const ccsIdx = parseInt(b.dataset.pick);
+      const row = match.rows.find(r => r.clientIdx === clientIdx);
+      row.ccsIdx = ccsIdx;
+      row.confidence = 'high';
+      row.method = 'manual';
+      m.close();
+      renderMatch();
+    };
+  });
+}
+
+function openOverrideRate(clientSheet, clientIdx) {
+  const pair = S.sheetMap.find(m => m.clientSheet === clientSheet);
+  const cs = S.client.sheets.find(s => s.name === clientSheet);
+  const xs = S.ccs.sheets.find(s => s.name === pair.ccsSheet);
+  const cCols = S.colMap[cs.name];
+  const xCols = S.colMap[xs.name];
+  const match = S.matches[clientSheet];
+  const row = match.rows.find(r => r.clientIdx === clientIdx);
+  const cRow = cs.rows[clientIdx];
+  const xRow = row.ccsIdx !== null ? xs.rows[row.ccsIdx] : null;
+
+  const qty = toNumber(cRow[cCols.qty]);
+  const currentRate = row.overrideRate !== undefined ? row.overrideRate : (xRow ? toNumber(xRow[xCols.rate]) : null);
+  const currentAmount = row.overrideAmount !== undefined ? row.overrideAmount : (qty !== null && currentRate !== null ? qty*currentRate : (xRow ? toNumber(xRow[xCols.amount]) : null));
+
+  const body = `
+    <div style="margin-bottom:12px; padding:10px; background:var(--shade); border:1px solid var(--hair);">
+      <strong>${esc(cRow[cCols.itemNo] || '')}</strong> — ${esc(cRow[cCols.desc] || '')}<br/>
+      <span style="font-size:11px; color:var(--muted);">Qty: ${fmt(qty)} ${esc(cRow[cCols.unit]||'')}</span>
+    </div>
+    <label class="field">
+      <span class="lbl">Rate (override)</span>
+      <input class="input num" id="ovrRate" type="number" step="0.01" value="${currentRate ?? ''}" />
+    </label>
+    <label class="field">
+      <span class="lbl">Amount (leave blank to auto-calc as Qty × Rate)</span>
+      <input class="input num" id="ovrAmount" type="number" step="0.01" value="${currentAmount ?? ''}" />
+    </label>
+    <div class="callout">Overrides are saved per row and used in the exported BOQ. Clear both fields to revert to CCS-derived values.</div>
+  `;
+
+  const m = modal({
+    title: 'Override rate / amount',
+    body,
+    actions: `
+      <button class="btn ghost" id="ovrClear">Clear override</button>
+      <button class="btn" id="ovrSave">Save</button>
+    `
+  });
+  m.root.querySelector('#ovrSave').onclick = () => {
+    const r = m.root.querySelector('#ovrRate').value;
+    const a = m.root.querySelector('#ovrAmount').value;
+    row.overrideRate = r === '' ? undefined : parseFloat(r);
+    row.overrideAmount = a === '' ? undefined : parseFloat(a);
+    m.close();
+    renderMatch();
+  };
+  m.root.querySelector('#ovrClear').onclick = () => {
+    delete row.overrideRate;
+    delete row.overrideAmount;
+    m.close();
+    renderMatch();
+  };
+}
+
+/* =====================================================================
+   STEP 5: ADDITIONAL ITEMS
+   ===================================================================== */
+let activeAddTab = 0;
+function renderAdditions() {
+  const main = $('#main');
+  const pairs = S.sheetMap.filter(m => m.ccsSheet).filter(m => (S.matches[m.clientSheet]?.unmatchedCcs || []).length > 0);
+  const totalAdditions = pairs.reduce((n, p) => n + (S.matches[p.clientSheet]?.unmatchedCcs?.length || 0), 0);
+
+  if (!totalAdditions) {
+    main.innerHTML = `
+      <div class="page-head">
+        <div class="page-eyebrow">Step 05</div>
+        <h1 class="page-title">Additional items</h1>
+      </div>
+      <div class="callout ok"><strong>Nothing to do.</strong> Every CCS item was matched to a client line. Click <strong>Continue</strong> to proceed.</div>
+    `;
+    return;
+  }
+
+  const scope = S.additionsScope || 'newSheet';
+
+  main.innerHTML = `
+    <div class="page-head">
+      <div class="page-eyebrow">Step 05</div>
+      <h1 class="page-title">Additional items</h1>
+      <p class="page-desc">There ${totalAdditions === 1 ? 'is' : 'are'} <strong>${totalAdditions}</strong> item${totalAdditions === 1 ? '' : 's'} in the CCS BOQ that don't appear in the Client BOQ. Pick how you want to handle them.</p>
+    </div>
+
+    <div class="callout info">
+      <strong>Recommended approach:</strong> If your additional items appear <em>between</em> existing bill items, add them to the Client BOQ first (without pricing). Re-upload, and they'll match automatically. This keeps both BOQs perfectly aligned. <br/>
+      If they don't fit anywhere specific, the cleanest option is to put them in a separate sheet at the end of the workbook (option below).
+    </div>
+
+    <div class="card" style="padding:20px; margin-top:16px;">
+      <div style="font-size:13px; font-weight:600; margin-bottom:12px;">Where should additional items go?</div>
+
+      <label class="scope-opt ${scope==='newSheet'?'active':''}">
+        <input type="radio" name="additionsScope" value="newSheet" ${scope==='newSheet'?'checked':''} />
+        <div>
+          <div class="opt-title">A separate new sheet at the end <span class="opt-badge">RECOMMENDED</span></div>
+          <div class="opt-desc">All ${totalAdditions} additional item${totalAdditions === 1 ? '' : 's'} from every bill will be collected into one new sheet called "ADDITIONAL ITEMS" appended to your workbook. The original Client BOQ structure is left completely untouched.</div>
+        </div>
+      </label>
+
+      <label class="scope-opt ${scope==='perSheet'?'active':''}">
+        <input type="radio" name="additionsScope" value="perSheet" ${scope==='perSheet'?'checked':''} />
+        <div>
+          <div class="opt-title">At the end of each respective bill sheet</div>
+          <div class="opt-desc">Additional items for "Bill 1 — Civil" get appended under that sheet, additional MEP items get appended under the MEP sheet, etc. Each bill keeps its own scope at the bottom of its own sheet.</div>
+        </div>
+      </label>
+
+      <label class="scope-opt ${scope==='skip'?'active':''}">
+        <input type="radio" name="additionsScope" value="skip" ${scope==='skip'?'checked':''} />
+        <div>
+          <div class="opt-title">Skip — I'll add them to the Client BOQ manually</div>
+          <div class="opt-desc">The export will only contain rates for items already in the Client BOQ. None of the CCS-only items will be added. Best if you plan to add them yourself to the Client BOQ (e.g. they belong in a specific section), then re-run this tool.</div>
+        </div>
+      </label>
+    </div>
+
+    <div class="card" style="padding:16px; margin-top:16px;">
+      <div style="font-size:12px; font-weight:600; margin-bottom:10px; color:var(--ink-soft);">PREVIEW OF ADDITIONAL ITEMS</div>
+      <div class="tbl-wrap" style="max-height: 40vh; overflow-y: auto;">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th style="width:140px;">Bill</th>
+              <th style="width:80px;">Item</th>
+              <th>Description</th>
+              <th style="width:60px;">Unit</th>
+              <th class="num" style="width:80px;">Qty</th>
+              <th class="num" style="width:90px;">Rate (${esc(S.options.currency)})</th>
+              <th class="num" style="width:110px;">Amount (${esc(S.options.currency)})</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pairs.flatMap(p => {
+              const xs = S.ccs.sheets.find(s => s.name === p.ccsSheet);
+              const xCols = S.colMap[xs.name];
+              const match = S.matches[p.clientSheet];
+              return match.unmatchedCcs.map(ccsIdx => {
+                const xRow = xs.rows[ccsIdx] || [];
+                const info = classifyRow(xRow, xCols);
+                const qty = toNumber(info.qty);
+                const rate = toNumber(info.rate);
+                const amount = (qty !== null && rate !== null) ? qty*rate : toNumber(info.amount);
+                return `
+                  <tr class="row-additional">
+                    <td>${esc(p.clientSheet)}</td>
+                    <td class="mono">${esc(info.itemNo)}</td>
+                    <td class="desc-cell">${esc(info.desc)}</td>
+                    <td>${esc(info.unit)}</td>
+                    <td class="num">${fmt(qty)}</td>
+                    <td class="num">${fmt(rate)}</td>
+                    <td class="num">${fmt(amount)}</td>
+                  </tr>
+                `;
+              });
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  main.querySelectorAll('input[name="additionsScope"]').forEach(r => {
+    r.onchange = (e) => {
+      S.additionsScope = e.target.value;
+      applyAdditionsScope();
+      renderAdditions();
+    };
+  });
+
+  applyAdditionsScope();
+}
+
+function applyAdditionsScope() {
+  // Translate the global scope choice into per-CCS placement records that the export reads.
+  // 'newSheet' is handled at export time as a separate code path (no per-row placement needed).
+  for (const m of S.sheetMap) {
+    if (!m.ccsSheet) continue;
+    const match = S.matches[m.clientSheet];
+    if (!match) continue;
+    if (!S.additionsPlacement[m.clientSheet]) S.additionsPlacement[m.clientSheet] = {};
+    const pl = S.additionsPlacement[m.clientSheet];
+    match.unmatchedCcs.forEach(idx => {
+      if (S.additionsScope === 'skip') pl[idx] = { placement: 'skip' };
+      else if (S.additionsScope === 'perSheet') pl[idx] = { placement: 'endOfSheet' };
+      else /* newSheet */ pl[idx] = { placement: 'newSheet' };
+    });
+  }
+}
+
+/* =====================================================================
+   STEP 6: VERIFY TOTALS
+   ===================================================================== */
+function renderVerify() {
+  const main = $('#main');
+  // Ensure matches exist
+  if (S.client && S.ccs && S.sheetMap.some(m => m.ccsSheet) && !Object.keys(S.matches).length) {
+    runAllMatches();
+  }
+  applyAdditionsScope();
+  const recon = computeReconciliation();
+  const cur = S.options.currency || 'AED';
+
+  // Per-sheet table with user-entered "expected total" inputs + computed totals + diff + diagnosis
+  main.innerHTML = `
+    <div class="page-head">
+      <div class="page-eyebrow">Step 06</div>
+      <h1 class="page-title">Verify bill totals before applying rates</h1>
+      <p class="page-desc">Enter the <strong>expected total per bill</strong> from your tender summary, schedule of prices, or whatever reference you trust. The tool will compare it with what you'd get by applying the CCS rates to the Client BOQ quantities. Any mismatch is shown with a likely reason so you can fix it before exporting.</p>
+    </div>
+
+    <div class="card" style="padding:0; margin-top:8px;">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>Bill</th>
+            <th class="num" style="width:170px;">Expected Total (${esc(cur)})</th>
+            <th class="num" style="width:170px;">Computed Total (${esc(cur)})</th>
+            <th class="num" style="width:150px;">Difference</th>
+            <th style="width:90px;">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${recon.sheets.map(s => {
+            const expected = S.expectedTotals[s.sheet];
+            const expectedNum = toNumber(expected);
+            const computed = s.outputTotal;
+            const diff = expectedNum !== null ? (computed - expectedNum) : null;
+            const status = (expectedNum === null) ? 'pending'
+                         : Math.abs(diff) < 0.5 ? 'ok'
+                         : Math.abs(diff) / Math.max(expectedNum, 1) < 0.001 ? 'ok'
+                         : 'warn';
+            return `
+              <tr>
+                <td><strong>${esc(s.sheet)}</strong></td>
+                <td class="num">
+                  <input class="select sm" type="text" inputmode="decimal" data-exp="${esc(s.sheet)}"
+                    value="${expectedNum !== null ? expectedNum : ''}"
+                    placeholder="e.g. 3,325,380"
+                    style="text-align:right; width:100%; font-family:var(--mono); font-size:12px;" />
+                </td>
+                <td class="num mono">${fmt(computed)}</td>
+                <td class="num mono ${status==='warn'?'badge-low':status==='ok'?'badge-high':''}" style="padding: 0 8px;">
+                  ${diff === null ? '—' : (diff >= 0 ? '+' : '') + fmt(diff)}
+                </td>
+                <td>
+                  ${status === 'ok' ? '<span class="badge badge-high">MATCH</span>' :
+                    status === 'warn' ? '<span class="badge badge-low">MISMATCH</span>' :
+                    '<span style="font-size:11px; color:var(--ink-soft);">Enter to check</span>'}
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+
+    <div id="diagnosisHost"></div>
+
+    <div class="callout info mt-6">
+      <strong>If you don't have an expected total</strong>, just leave the inputs blank and click Continue. The tool will trust its own computed totals. You can come back later if you discover a discrepancy.
+    </div>
+  `;
+
+  // Wire input handlers
+  main.querySelectorAll('input[data-exp]').forEach(input => {
+    input.oninput = (e) => {
+      const sheet = e.target.dataset.exp;
+      const raw = e.target.value.trim();
+      if (!raw) { delete S.expectedTotals[sheet]; }
+      else {
+        const n = toNumber(raw);
+        if (n !== null) S.expectedTotals[sheet] = n;
+      }
+    };
+    input.onblur = () => { renderVerify(); };
+  });
+
+  // Build diagnosis panel: for every sheet with a mismatch, explain why
+  const diagnoses = [];
+  recon.sheets.forEach(s => {
+    const expectedNum = toNumber(S.expectedTotals[s.sheet]);
+    if (expectedNum === null) return;
+    const diff = s.outputTotal - expectedNum;
+    if (Math.abs(diff) < 0.5 || Math.abs(diff) / Math.max(expectedNum, 1) < 0.001) return;
+    diagnoses.push(diagnoseMismatch(s, expectedNum, diff));
+  });
+
+  if (diagnoses.length) {
+    const host = $('#diagnosisHost');
+    host.innerHTML = `
+      <div class="panel mt-6">
+        <div class="panel-head"><div class="panel-title">Why the totals don't match</div></div>
+        <div class="panel-body">
+          ${diagnoses.join('')}
+        </div>
+      </div>
+    `;
+  }
+}
+
+function diagnoseMismatch(sheetRecon, expected, diff) {
+  const sheet = sheetRecon.sheet;
+  const match = S.matches[sheet];
+  const pair = S.sheetMap.find(m => m.clientSheet === sheet);
+  if (!match || !pair) return '';
+  const cs = S.client.sheets.find(s => s.name === sheet);
+  const xs = S.ccs.sheets.find(s => s.name === pair.ccsSheet);
+  const cCols = S.colMap[cs.name];
+  const xCols = S.colMap[xs.name];
+  const cur = S.options.currency || 'AED';
+
+  const reasons = [];
+
+  // Reason 1: unmatched client items contribute zero amount
+  const unmatchedItems = match.rows.filter(r => r.kind === 'item' && r.ccsIdx === null);
+  if (unmatchedItems.length) {
+    reasons.push({
+      label: `${unmatchedItems.length} client item${unmatchedItems.length===1?' is':'s are'} unmatched (zero in output)`,
+      detail: unmatchedItems.slice(0, 8).map(r => {
+        const cRow = cs.rows[r.clientIdx] || [];
+        return `· Row ${r.clientIdx + 1}: ${esc(String(cRow[cCols.desc] || '').slice(0, 80))}`;
+      }).join('<br/>') + (unmatchedItems.length > 8 ? `<br/>… and ${unmatchedItems.length - 8} more` : ''),
+      impact: 'Go to Step 4 (Review Matches) and link these to a CCS line manually.'
+    });
+  }
+
+  // Reason 2: text-token rows that suppress pricing
+  const textRows = match.rows.filter(r => r.kind === 'text');
+  if (textRows.length && S.options.keepTextCells) {
+    let suppressedAmount = 0;
+    textRows.forEach(r => {
+      if (r.ccsIdx !== null) {
+        const xRow = xs.rows[r.ccsIdx] || [];
+        const q = toNumber(xRow[xCols.qty]);
+        const rt = toNumber(xRow[xCols.rate]);
+        if (q !== null && rt !== null) suppressedAmount += q * rt;
+      }
+    });
+    if (suppressedAmount > 0.5) {
+      reasons.push({
+        label: `${textRows.length} text-token row${textRows.length===1?' (Included/By Client/etc.) suppresses':'s (Included/By Client/etc.) suppress'} ${cur} ${fmt(suppressedAmount)}`,
+        detail: `These rows are preserved as-is per your "Preserve text cells" setting in Step 7. If you want their CCS amounts included in the total, uncheck that option in Step 7.`,
+        impact: ''
+      });
+    }
+  }
+
+  // Reason 3: additions added at end of sheet inflate the total
+  const additionsAmount = (sheetRecon.outputTotal - (function() {
+    let t = 0;
+    match.rows.forEach(r => {
+      if (r.kind !== 'item' || r.ccsIdx === null) return;
+      const cRow = cs.rows[r.clientIdx] || [];
+      const xRow = xs.rows[r.ccsIdx] || [];
+      const q = toNumber(cRow[cCols.qty]);
+      const rt = r.overrideRate !== undefined ? r.overrideRate : toNumber(xRow[xCols.rate]);
+      if (q !== null && rt !== null) t += q * rt;
+    });
+    return t;
+  })());
+  if (additionsAmount > 0.5 && S.additionsScope !== 'skip') {
+    reasons.push({
+      label: `Additional items add ${cur} ${fmt(additionsAmount)} on top`,
+      detail: `${(match.unmatchedCcs || []).length} CCS-only items have been included. If your "expected total" was for the original Client BOQ scope only, this difference is normal.`,
+      impact: 'Set additions to "Skip" in Step 5 if you want totals to match the original scope, or accept the difference.'
+    });
+  }
+
+  // Reason 4: diff sign indicates direction
+  const direction = diff > 0 ? 'higher than' : 'lower than';
+
+  return `
+    <div style="border:1px solid var(--hair-strong); border-radius:4px; padding:14px; margin-bottom:12px;">
+      <div style="font-size:13px; font-weight:600; color:var(--ink); margin-bottom:6px;">
+        ${esc(sheet)} — Computed total is <span style="color:${diff>0?'var(--warn)':'var(--accent)'};">${cur} ${fmt(Math.abs(diff))} ${direction}</span> expected
+      </div>
+      <div style="font-size:12px; color:var(--ink-soft); margin-bottom:10px;">
+        Expected ${fmt(expected)}, computed ${fmt(sheetRecon.outputTotal)}.
+      </div>
+      ${reasons.length ? `
+        <div style="font-size:12px; color:var(--ink-soft);"><strong style="color:var(--ink);">Likely reasons:</strong></div>
+        ${reasons.map(r => `
+          <div style="margin-top:8px; padding:8px 10px; background:var(--shade); border-radius:3px;">
+            <div style="font-size:12px; font-weight:600; color:var(--ink);">${r.label}</div>
+            ${r.detail ? `<div style="font-size:11px; color:var(--ink-soft); margin-top:4px;">${r.detail}</div>` : ''}
+            ${r.impact ? `<div style="font-size:11px; color:var(--ink); margin-top:6px;"><strong>Fix:</strong> ${r.impact}</div>` : ''}
+          </div>
+        `).join('')}
+      ` : `
+        <div style="font-size:12px; color:var(--ink-soft);">
+          No obvious cause detected. The difference could be: rounding in your expected total, a different CCS file version, or overrides applied in Step 4. Double-check the source of your expected total.
+        </div>
+      `}
+    </div>
+  `;
+}
+
+/* =====================================================================
+   STEP 7: EXPORT
+   ===================================================================== */
+function renderExport() {
+  const main = $('#main');
+  // If user jumped to step 7 directly (via stepper) without running matches, run them now
+  if (S.client && S.ccs && S.sheetMap.some(m => m.ccsSheet) && !Object.keys(S.matches).length) {
+    runAllMatches();
+  }
+  const stats = computeMatchStats();
+  const recon = computeReconciliation();
+
+  main.innerHTML = `
+    <div class="page-head">
+      <div class="page-eyebrow">Step 06</div>
+      <h1 class="page-title">Finalize &amp; export</h1>
+      <p class="page-desc">Review the reconciliation summary, then export the finalized Client BOQ. The output preserves the client's original workbook — only Rate &amp; Amount cells are filled, and any additions you kept are appended under each sheet.</p>
+    </div>
+
+    <div class="panel mb-6">
+      <div class="panel-head">
+        <div class="panel-title">Output Options</div>
+      </div>
+      <div class="panel-body">
+        <div class="row gap-lg" style="flex-wrap:wrap;">
+          <label class="field" style="flex:1; min-width:220px;">
+            <span class="lbl">Currency label</span>
+            <input class="input" id="optCurrency" value="${esc(S.options.currency)}" />
+          </label>
+          <label class="field" style="flex:1; min-width:220px;">
+            <span class="lbl">Additions header text</span>
+            <input class="input" id="optAddHdr" value="${esc(S.options.additionsHeader)}" />
+          </label>
+          <div class="field" style="flex:1; min-width:220px;">
+            <span class="lbl">Behaviour</span>
+            <label style="display:flex; gap:6px; align-items:center; margin-bottom:6px; font-size:12.5px;">
+              <input type="checkbox" id="optKeepText" ${S.options.keepTextCells?'checked':''} />
+              Preserve text cells (Included/Excluded/By Client)
+            </label>
+            <label style="display:flex; gap:6px; align-items:center; margin-bottom:6px; font-size:12.5px;">
+              <input type="checkbox" id="optOverwrite" ${S.options.overwriteExisting?'checked':''} />
+              Overwrite existing rates in Client BOQ
+            </label>
+            <label style="display:flex; gap:6px; align-items:center; font-size:12.5px;">
+              <input type="checkbox" id="optRound" ${S.options.roundAmounts?'checked':''} />
+              Round amounts to 2 decimals
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel mb-6">
+      <div class="panel-head">
+        <div class="panel-title">Reconciliation Summary</div>
+      </div>
+      <div style="padding:0;">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>Sheet</th>
+              <th class="num">Client Items</th>
+              <th class="num">Matched</th>
+              <th class="num">Unmatched</th>
+              <th class="num">Text</th>
+              <th class="num">Additions</th>
+              <th class="num">Total ${esc(S.options.currency)}</th>
+              <th class="num">CCS Total ${esc(S.options.currency)}</th>
+              <th class="num">Δ</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${recon.sheets.map(r => `
+              <tr>
+                <td><strong>${esc(r.sheet)}</strong></td>
+                <td class="num">${r.clientItems}</td>
+                <td class="num" style="color:var(--ok);">${r.matched}</td>
+                <td class="num" style="color:${r.unmatched>0?'var(--warn)':'inherit'};">${r.unmatched}</td>
+                <td class="num" style="color:var(--info);">${r.text}</td>
+                <td class="num" style="color:var(--accent);">${r.additions}</td>
+                <td class="num">${fmt(r.outputTotal, 2)}</td>
+                <td class="num">${fmt(r.ccsTotal, 2)}</td>
+                <td class="num" style="color:${Math.abs(r.delta)<0.5?'var(--ok)':'var(--accent)'};">${fmt(r.delta, 2)}</td>
+              </tr>
+            `).join('')}
+            <tr style="background: var(--shade-2); font-weight:600;">
+              <td>TOTAL</td>
+              <td class="num">${recon.totals.clientItems}</td>
+              <td class="num">${recon.totals.matched}</td>
+              <td class="num">${recon.totals.unmatched}</td>
+              <td class="num">${recon.totals.text}</td>
+              <td class="num">${recon.totals.additions}</td>
+              <td class="num">${fmt(recon.totals.outputTotal, 2)}</td>
+              <td class="num">${fmt(recon.totals.ccsTotal, 2)}</td>
+              <td class="num" style="color:${Math.abs(recon.totals.delta)<0.5?'var(--ok)':'var(--accent)'};">${fmt(recon.totals.delta, 2)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    ${recon.totals.unmatched > 0 ? `
+      <div class="callout warn mb-4">
+        <strong>${recon.totals.unmatched} client item(s) remain unmatched.</strong> They'll be exported with <em>empty rate and amount cells</em>. Go back to Step 4 to resolve, or continue if this is intentional.
+      </div>` : ''}
+
+    ${Math.abs(recon.totals.delta) > 1 ? `
+      <div class="callout err mb-4">
+        <strong>Total mismatch:</strong> Output total and CCS total differ by ${fmt(recon.totals.delta, 2)} ${esc(S.options.currency)}. Review unmatched items or rate overrides.
+      </div>` : `
+      <div class="callout ok mb-4">
+        <strong>Totals reconciled.</strong> Output matches CCS within tolerance.
+      </div>`}
+
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Export</div></div>
+      <div class="panel-body">
+        <p style="margin:0 0 14px 0; color:var(--muted); font-size:13px;">
+          The export re-opens your original Client BOQ workbook and writes Rate/Amount values into the mapped columns. Sheet formats, merged cells, and other content are preserved where SheetJS supports it. Additional items are appended as new rows.
+        </p>
+        <div class="row gap-sm">
+          <button class="btn accent" id="btnExport">↓ Export Finalized BOQ (.xlsx)</button>
+          <button class="btn ghost" id="btnExportLog">Download Reconciliation Log (.csv)</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  $('#optCurrency').oninput = e => { S.options.currency = e.target.value; };
+  $('#optAddHdr').oninput = e => { S.options.additionsHeader = e.target.value; };
+  $('#optKeepText').onchange = e => { S.options.keepTextCells = e.target.checked; };
+  $('#optOverwrite').onchange = e => { S.options.overwriteExisting = e.target.checked; };
+  $('#optRound').onchange = e => { S.options.roundAmounts = e.target.checked; };
+
+  $('#btnExport').onclick = exportWorkbook;
+  $('#btnExportLog').onclick = exportLog;
+}
+
+function computeReconciliation() {
+  const sheets = [];
+  const totals = { clientItems: 0, matched: 0, unmatched: 0, text: 0, additions: 0, outputTotal: 0, ccsTotal: 0, delta: 0 };
+
+  S.sheetMap.forEach(m => {
+    if (!m.ccsSheet) return;
+    const cs = S.client && S.client.sheets ? S.client.sheets.find(s => s.name === m.clientSheet) : null;
+    const xs = S.ccs && S.ccs.sheets ? S.ccs.sheets.find(s => s.name === m.ccsSheet) : null;
+    if (!cs || !xs) return;
+    const cCols = S.colMap[cs.name];
+    const xCols = S.colMap[xs.name];
+    if (!cCols || !xCols) return;
+    const match = S.matches[m.clientSheet];
+    if (!match) return;
+
+    let clientItems = 0, matched = 0, unmatched = 0, text = 0, additions = 0, outputTotal = 0, ccsTotal = 0;
+    match.rows.forEach(r => {
+      if (r.kind !== 'item' && r.kind !== 'text') return;
+      clientItems++;
+      if (r.kind === 'text') { text++; return; }
+      if (r.ccsIdx !== null) {
+        matched++;
+        const cRow = cs.rows[r.clientIdx] || [];
+        const xRow = xs.rows[r.ccsIdx] || [];
+        const qty = toNumber(cRow[cCols.qty]);
+        const rate = r.overrideRate !== undefined ? r.overrideRate : toNumber(xRow[xCols.rate]);
+        let amount;
+        if (r.overrideAmount !== undefined) amount = r.overrideAmount;
+        else if (qty !== null && rate !== null) amount = qty * rate;
+        else amount = toNumber(xRow[xCols.amount]) || 0;
+        if (amount) outputTotal += amount;
+      } else unmatched++;
+    });
+
+    const placement = S.additionsPlacement[m.clientSheet] || {};
+    match.unmatchedCcs.forEach(idx => {
+      const pl = placement[idx] || { placement: 'endOfSheet' };
+      if (pl.placement === 'skip') return;
+      additions++;
+      const xRow = xs.rows[idx] || [];
+      const qty = toNumber(xRow[xCols.qty]);
+      const rate = toNumber(xRow[xCols.rate]);
+      const a = (qty !== null && rate !== null) ? qty*rate : (toNumber(xRow[xCols.amount]) || 0);
+      outputTotal += a;
+    });
+
+    // CCS total for this sheet
+    xs.rows.forEach(r => {
+      if (!r) return;
+      const info = classifyRow(r, xCols);
+      if (info.kind !== 'item') return;
+      const qty = toNumber(info.qty);
+      const rate = toNumber(info.rate);
+      const a = (qty !== null && rate !== null) ? qty*rate : (toNumber(info.amount) || 0);
+      ccsTotal += a;
+    });
+
+    const delta = outputTotal - ccsTotal;
+    sheets.push({ sheet: m.clientSheet, clientItems, matched, unmatched, text, additions, outputTotal, ccsTotal, delta });
+    totals.clientItems += clientItems;
+    totals.matched += matched;
+    totals.unmatched += unmatched;
+    totals.text += text;
+    totals.additions += additions;
+    totals.outputTotal += outputTotal;
+    totals.ccsTotal += ccsTotal;
+  });
+  totals.delta = totals.outputTotal - totals.ccsTotal;
+  return { sheets, totals };
+}
+
+/* ---------- Export (ExcelJS — preserves ALL client formatting) ---------- */
+function round2(n) { return Math.round(n * 100) / 100; }
+
+// Safely extract a formula STRING from an ExcelJS cell. Handles regular formulas,
+// shared formulas (master + children), and dynamic-array formulas. Returns null if
+// the cell has no formula or the formula is not extractable as a string.
+function getCellFormulaSafe(cell) {
+  if (!cell) return null;
+  try {
+    // Try the .formula getter first
+    const f = cell.formula;
+    if (typeof f === 'string' && f.length) return f;
+    // Some shared formula children expose .sharedFormula
+    if (cell.value && typeof cell.value === 'object') {
+      if (typeof cell.value.formula === 'string') return cell.value.formula;
+      if (typeof cell.value.sharedFormula === 'string') return cell.value.sharedFormula;
+    }
+    // ExcelJS exposes shared range master via cell.master.formula sometimes
+    if (cell.master && cell.master !== cell && cell.master.formula && typeof cell.master.formula === 'string') {
+      return cell.master.formula;
+    }
+  } catch (e) { /* ignore */ }
+  return null;
+}
+
+// Shift any row reference inside a formula by `delta` if the row was >= insertPos.
+// Handles relative refs (A6), mixed refs (A$6, $A6, $A$6), and ranges (A6:B10).
+// Skips quoted strings and absolute sheet-prefixed references? — for our use case (BOQs
+// have simple within-sheet formulas like =D6*E6, =SUM(F6:F25)), this catches the common cases.
+function shiftFormulaRows(formula, insertPos, delta) {
+  if (typeof formula !== 'string' || !formula) return formula;
+  // Match cell references: optional $, column letters, optional $, row number
+  // We need to find references where the row number is >= insertPos and bump it.
+  return formula.replace(/(\$?[A-Za-z]{1,3})(\$?)(\d+)/g, (match, col, dollar, row) => {
+    const rowNum = parseInt(row, 10);
+    if (rowNum >= insertPos) return col + dollar + (rowNum + delta);
+    return match;
+  });
+}
+
+async function exportWorkbook() {
+  if (typeof ExcelJS === 'undefined') {
+    toast('ExcelJS library not loaded — check your internet connection', 'err');
+    return;
+  }
+  try {
+    toast('Building output (preserving formatting)...', 'info');
+    applyAdditionsScope();   // make sure placement records reflect the user's scope choice
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(S.client.buf);
+
+    // Collect items for a new "ADDITIONAL ITEMS" sheet if user picked that scope
+    const globalAdditions = [];   // [{ sourceSheet, ccsIdx, xRow, xCols }]
+
+    for (const m of S.sheetMap) {
+      if (!m.ccsSheet) continue;
+      const ws = wb.getWorksheet(m.clientSheet);
+      if (!ws) continue;
+      const cs = S.client.sheets.find(s => s.name === m.clientSheet);
+      const xs = S.ccs.sheets.find(s => s.name === m.ccsSheet);
+      if (!cs || !xs) continue;
+      const cCols = S.colMap[cs.name];
+      const xCols = S.colMap[xs.name];
+      if (!cCols || !xCols) continue;
+      const match = S.matches[m.clientSheet];
+      if (!match) continue;
+
+      try {
+
+      // ---------- 1. PATCH RATES ONLY (do not touch Amount; client formulas, if any, recalc themselves) ----------
+      // Rule: For each matched client row, write the CCS rate (or text token) into the Rate column ONLY.
+      // Skip rows whose existing rate is a text token like "Included" / "By Client" if keepTextCells = true.
+      // Do NOT touch Amount column at all — leave whatever the client BOQ has there (formula or empty).
+      match.rows.forEach(r => {
+        if (r.kind === 'text' || r.kind === 'header' || r.kind === 'empty') return;
+        if (r.ccsIdx === null) return;
+        if (cCols.rate < 0) return;
+
+        const cRow = cs.rows[r.clientIdx] || [];
+        const xRow = xs.rows[r.ccsIdx] || [];
+        const ccsRateCell = xCols.rate >= 0 ? xRow[xCols.rate] : null;
+        const ccsRateNum = toNumber(ccsRateCell);
+        const overrideNum = r.overrideRate !== undefined ? r.overrideRate : null;
+
+        const curClientRate = cRow[cCols.rate];
+        if (S.options.keepTextCells && isTextToken(curClientRate) && toNumber(curClientRate) === null) return;
+        if (!S.options.overwriteExisting && toNumber(curClientRate) !== null) return;
+
+        const rateCell = ws.getCell(r.clientIdx + 1, cCols.rate + 1);
+        // Clear any existing formula on the rate cell so the new value is what shows up
+        const existingFormula = getCellFormulaSafe(rateCell);
+        if (existingFormula) rateCell.value = null;
+
+        if (overrideNum !== null) {
+          rateCell.value = overrideNum;
+        } else if (ccsRateNum !== null) {
+          rateCell.value = ccsRateNum;
+        } else if (typeof ccsRateCell === 'string' && ccsRateCell.trim()) {
+          // Text rate — write as string (e.g. "Included", "By Client")
+          rateCell.value = ccsRateCell;
+        }
+      });
+
+      // ---------- 2. ADDITIONAL ITEMS: insert in CCS-relative position ----------
+      // Strategy: each addition is placed immediately AFTER the client row matched to its previous CCS row
+      // (i.e. preserve CCS ordering). If no preceding match exists, place at end of sheet.
+      const placement = S.additionsPlacement[m.clientSheet] || {};
+      const keepCcsIdxs = match.unmatchedCcs.filter(idx => {
+        const pl = placement[idx];
+        return !pl || pl.placement !== 'skip';
+      });
+
+      // For each kept addition, determine where to put it
+      const insertions = [];   // { ccsIdx, afterClientIdx (number | -1 = end) }
+      for (const ccsIdx of keepCcsIdxs) {
+        const pl = placement[ccsIdx];
+        if (pl && pl.placement === 'newSheet') {
+          // Send to global ADDITIONAL ITEMS sheet — do not modify this sheet
+          globalAdditions.push({ sourceSheet: m.clientSheet, ccsIdx });
+          continue;
+        }
+        if (pl && pl.placement === 'afterRow' && pl.afterClientIdx != null) {
+          insertions.push({ ccsIdx, afterClientIdx: pl.afterClientIdx });
+          continue;
+        }
+        if (pl && pl.placement === 'endOfSheet') {
+          insertions.push({ ccsIdx, afterClientIdx: -1 });
+          continue;
+        }
+        // DEFAULT (fallback): place using CCS order — find the most recent CCS row above this one that was matched,
+        // and insert this addition immediately after that match's client row.
+        let anchor = -1;
+        for (let prev = ccsIdx - 1; prev >= 0; prev--) {
+          const m2 = match.rows.find(rr => rr.ccsIdx === prev);
+          if (m2) { anchor = m2.clientIdx; break; }
+        }
+        insertions.push({ ccsIdx, afterClientIdx: anchor });
+      }
+
+      // Build a row-of-values for one CCS addition. Layout = client column layout (so it sits in the right columns).
+      const maxCol = Math.max(0, cCols.itemNo, cCols.desc, cCols.unit, cCols.qty, cCols.rate, cCols.amount) + 1;
+      function buildAdditionValues(ccsIdx) {
+        const xRow = xs.rows[ccsIdx] || [];
+        const values = new Array(maxCol).fill(null);
+        if (cCols.itemNo >= 0 && xCols.itemNo >= 0) values[cCols.itemNo] = xRow[xCols.itemNo] ?? '';
+        if (cCols.desc   >= 0 && xCols.desc   >= 0) values[cCols.desc]   = xRow[xCols.desc]   ?? '';
+        if (cCols.unit   >= 0 && xCols.unit   >= 0) values[cCols.unit]   = xRow[xCols.unit]   ?? '';
+        if (cCols.qty    >= 0 && xCols.qty    >= 0) {
+          const q = toNumber(xRow[xCols.qty]);
+          values[cCols.qty] = q !== null ? q : xRow[xCols.qty];
+        }
+        if (cCols.rate   >= 0 && xCols.rate   >= 0) {
+          const rt = toNumber(xRow[xCols.rate]);
+          values[cCols.rate] = rt !== null ? rt : (xRow[xCols.rate] ?? null);
+        }
+        if (cCols.amount >= 0) {
+          if (xCols.amount >= 0 && toNumber(xRow[xCols.amount]) !== null) {
+            values[cCols.amount] = toNumber(xRow[xCols.amount]);
+          } else if (xCols.qty >= 0 && xCols.rate >= 0) {
+            const q = toNumber(xRow[xCols.qty]);
+            const rt = toNumber(xRow[xCols.rate]);
+            if (q !== null && rt !== null) values[cCols.amount] = S.options.roundAmounts ? round2(q*rt) : q*rt;
+          }
+        }
+        return values;
+      }
+
+      // Sample row for style template — use a matched item row so the addition inherits the BOQ row look-and-feel
+      const sampleMatch = match.rows.find(r => r.kind === 'item' && r.ccsIdx !== null) || match.rows.find(r => r.kind === 'item');
+      const sampleRowNum = sampleMatch ? sampleMatch.clientIdx + 1 : (cs.headerRow + 2);
+      const sampleStyles = [];
+      const sampleFormulas = [];   // detect if a column has a formula like =D6*E6 → use template per row
+      for (let c = 1; c <= maxCol; c++) {
+        const srcCell = ws.getRow(sampleRowNum).getCell(c);
+        sampleStyles.push(srcCell.style ? JSON.parse(JSON.stringify(srcCell.style)) : {});
+        // Capture formula template (replace the row number with a placeholder)
+        const formula = getCellFormulaSafe(srcCell);
+        if (typeof formula === 'string' && formula) {
+          // Replace any reference to sampleRowNum with %ROW%
+          const tpl = formula.replace(/(\$?[A-Za-z]{1,3})(\$?)(\d+)/g, (match, col, dollar, row) => {
+            if (parseInt(row, 10) === sampleRowNum) return col + dollar + '%ROW%';
+            return match;
+          });
+          sampleFormulas.push(tpl);
+        } else {
+          sampleFormulas.push(null);
+        }
+      }
+      function applyFormulaTemplate(tpl, rowNum) {
+        if (typeof tpl !== 'string') return null;
+        return tpl.replace(/%ROW%/g, String(rowNum));
+      }
+
+      // Group insertions by their afterClientIdx (so we can insert all together at one spot)
+      const groups = {};   // { afterClientIdx: [ccsIdx, ccsIdx, ...] }
+      for (const ins of insertions) {
+        const key = ins.afterClientIdx;
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(ins.ccsIdx);
+      }
+      // Each group: keep additions in their CCS order
+      Object.values(groups).forEach(arr => arr.sort((a, b) => a - b));
+
+      // Process the in-sheet (afterRow) groups in DESCENDING order of afterClientIdx
+      // so insertions don't shift the indices of earlier groups.
+      const inSheetKeys = Object.keys(groups).map(Number).filter(k => k !== -1).sort((a, b) => b - a);
+      for (const afterIdx of inSheetKeys) {
+        const ccsList = groups[afterIdx];
+        const insertPos = afterIdx + 2;
+        const insertCount = ccsList.length;
+        for (let i = ccsList.length - 1; i >= 0; i--) {
+          const values = buildAdditionValues(ccsList[i]);
+          ws.spliceRows(insertPos, 0, values);
+          const newRow = ws.getRow(insertPos);
+          for (let c = 1; c <= maxCol; c++) {
+            if (sampleStyles[c-1]) newRow.getCell(c).style = sampleStyles[c-1];
+            // Apply formula template if the source row had a formula in this column
+            // (and we didn't write a numeric value into this column)
+            if (sampleFormulas[c-1] && (values[c-1] === null || c-1 === cCols.amount)) {
+              const tplResult = applyFormulaTemplate(sampleFormulas[c-1], insertPos);
+              if (tplResult) newRow.getCell(c).value = { formula: tplResult };
+            }
+          }
+        }
+        // Shift all formula row references in rows that moved down
+        const lastRow = Math.max(ws.actualRowCount, ws.rowCount);
+        for (let r = insertPos + insertCount; r <= lastRow; r++) {
+          for (let c = 1; c <= maxCol; c++) {
+            const cell = ws.getRow(r).getCell(c);
+            const formula = getCellFormulaSafe(cell);
+            if (typeof formula === 'string' && formula) {
+              const newFormula = shiftFormulaRows(formula, insertPos, insertCount);
+              if (newFormula !== formula) cell.value = { formula: newFormula };
+            }
+          }
+        }
+      }
+
+      // End-of-sheet group (-1 key)
+      if (groups[-1] && groups[-1].length) {
+        const startRow = ws.actualRowCount + 2;
+        const hdrCol = (cCols.desc >= 0 ? cCols.desc : 0) + 1;
+        const hdrCell = ws.getRow(startRow).getCell(hdrCol);
+        hdrCell.value = S.options.additionsHeader || 'ADDITIONAL ITEMS (not in Client BOQ)';
+        hdrCell.font = { bold: true, size: 11 };
+        groups[-1].forEach((ccsIdx, i) => {
+          const values = buildAdditionValues(ccsIdx);
+          const targetRow = startRow + 1 + i;
+          const outRow = ws.getRow(targetRow);
+          for (let c = 0; c < values.length; c++) {
+            if (values[c] !== null) outRow.getCell(c + 1).value = values[c];
+            if (sampleStyles[c]) outRow.getCell(c + 1).style = sampleStyles[c];
+            // Apply formula template if applicable to columns we didn't fill numerically
+            if (sampleFormulas[c] && (values[c] === null || c === cCols.amount)) {
+              const tplResult = applyFormulaTemplate(sampleFormulas[c], targetRow);
+              if (tplResult) outRow.getCell(c + 1).value = { formula: tplResult };
+            }
+          }
+        });
+      }
+      } catch (sheetErr) {
+        console.error('Error processing sheet "' + m.clientSheet + '":', sheetErr);
+        toast('Sheet "' + m.clientSheet + '" partially processed: ' + sheetErr.message, 'warn');
+      }
+    }
+
+    // 2.5  Build a global ADDITIONAL ITEMS sheet if user picked that scope
+    if (globalAdditions.length) {
+      const addSheet = wb.addWorksheet('ADDITIONAL ITEMS');
+      // Column widths similar to typical BOQ layouts
+      addSheet.columns = [
+        { width: 10 },   // Source Bill
+        { width: 10 },   // Item No
+        { width: 60 },   // Description
+        { width: 8 },    // Unit
+        { width: 10 },   // Qty
+        { width: 14 },   // Rate
+        { width: 16 },   // Amount
+      ];
+
+      // Title
+      addSheet.mergeCells('A1:G1');
+      const titleCell = addSheet.getCell('A1');
+      titleCell.value = 'ADDITIONAL ITEMS — In CCS but not in Client BOQ';
+      titleCell.font = { size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+      titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3864' } };
+      titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      addSheet.getRow(1).height = 26;
+
+      // Header row
+      const hdr = ['Source Bill', 'Item No.', 'Description', 'Unit', 'Qty', 'Rate (' + (S.options.currency||'AED') + ')', 'Amount (' + (S.options.currency||'AED') + ')'];
+      addSheet.getRow(3).values = hdr;
+      for (let c = 1; c <= 7; c++) {
+        const cell = addSheet.getRow(3).getCell(c);
+        cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5496' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        cell.border = { top:{style:'thin'}, bottom:{style:'thin'}, left:{style:'thin'}, right:{style:'thin'} };
+      }
+      addSheet.getRow(3).height = 22;
+
+      // Group additions by source sheet so they appear grouped, with a subheader between groups
+      let r = 4;
+      const grouped = {};
+      globalAdditions.forEach(a => { if (!grouped[a.sourceSheet]) grouped[a.sourceSheet] = []; grouped[a.sourceSheet].push(a); });
+      const sheetOrder = S.sheetMap.map(m => m.clientSheet).filter(s => grouped[s]);
+
+      for (const sourceSheet of sheetOrder) {
+        // Subheader row for this bill
+        addSheet.mergeCells(`A${r}:G${r}`);
+        const subCell = addSheet.getCell(`A${r}`);
+        subCell.value = 'From: ' + sourceSheet;
+        subCell.font = { bold: true, size: 11 };
+        subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } };
+        subCell.alignment = { horizontal: 'left', vertical: 'middle' };
+        r++;
+
+        // Items
+        for (const a of grouped[sourceSheet]) {
+          const xs = S.ccs.sheets.find(s => s.name === S.sheetMap.find(m => m.clientSheet === a.sourceSheet).ccsSheet);
+          const xCols = S.colMap[xs.name];
+          const xRow = xs.rows[a.ccsIdx] || [];
+          const itemNo = xCols.itemNo >= 0 ? (xRow[xCols.itemNo] || '') : '';
+          const desc = xCols.desc >= 0 ? (xRow[xCols.desc] || '') : '';
+          const unit = xCols.unit >= 0 ? (xRow[xCols.unit] || '') : '';
+          const qty = xCols.qty >= 0 ? toNumber(xRow[xCols.qty]) : null;
+          const rate = xCols.rate >= 0 ? toNumber(xRow[xCols.rate]) : null;
+          const rateText = xCols.rate >= 0 ? xRow[xCols.rate] : null;
+          const amt = xCols.amount >= 0 ? toNumber(xRow[xCols.amount]) : null;
+
+          const row = addSheet.getRow(r);
+          row.getCell(1).value = sourceSheet;
+          row.getCell(2).value = itemNo;
+          row.getCell(3).value = desc;
+          row.getCell(4).value = unit;
+          row.getCell(5).value = qty !== null ? qty : (xCols.qty >= 0 ? xRow[xCols.qty] : null);
+          if (rate !== null) row.getCell(6).value = rate;
+          else if (typeof rateText === 'string' && rateText.trim()) row.getCell(6).value = rateText;
+          // Amount: prefer formula =E*F
+          if (qty !== null && rate !== null) {
+            row.getCell(7).value = { formula: `E${r}*F${r}` };
+          } else if (amt !== null) {
+            row.getCell(7).value = amt;
+          }
+          // Format
+          row.getCell(2).alignment = { horizontal: 'center' };
+          row.getCell(4).alignment = { horizontal: 'center' };
+          row.getCell(5).numFmt = '#,##0.00';
+          row.getCell(6).numFmt = '#,##0.00';
+          row.getCell(7).numFmt = '#,##0.00';
+          for (let c = 1; c <= 7; c++) {
+            row.getCell(c).border = { top:{style:'hair'}, bottom:{style:'hair'}, left:{style:'hair'}, right:{style:'hair'} };
+          }
+          r++;
+        }
+      }
+
+      // Total row
+      r++;
+      const totalRow = addSheet.getRow(r);
+      totalRow.getCell(3).value = 'TOTAL — ADDITIONAL ITEMS';
+      totalRow.getCell(3).font = { bold: true, size: 11 };
+      totalRow.getCell(7).value = { formula: `SUM(G4:G${r-2})` };
+      totalRow.getCell(7).font = { bold: true, size: 11 };
+      totalRow.getCell(7).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } };
+      totalRow.getCell(7).numFmt = '#,##0.00';
+    }
+
+    // 3. Write and trigger download
+    const baseName = (S.client && S.client.name) ? String(S.client.name).replace(/\.xlsx?$/i, '') : 'BOQ';
+    const outName = baseName + ' — Finalized.xlsx';
+    const buf = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = outName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(a.href); }, 200);
+    toast('Exported: ' + outName + ' — all formatting preserved', 'ok');
+  } catch (e) {
+    console.error(e);
+    toast('Export failed: ' + e.message, 'err');
+  }
+}
+
+
+function exportLog() {
+  const recon = computeReconciliation();
+  const lines = [];
+  lines.push(['Sheet', 'ClientItems', 'Matched', 'Unmatched', 'Text', 'Additions', 'OutputTotal', 'CCSTotal', 'Delta']);
+  recon.sheets.forEach(s => {
+    lines.push([s.sheet, s.clientItems, s.matched, s.unmatched, s.text, s.additions, s.outputTotal.toFixed(2), s.ccsTotal.toFixed(2), s.delta.toFixed(2)]);
+  });
+  lines.push([]);
+  lines.push(['# Unmatched client items']);
+  lines.push(['Sheet', 'Row', 'Item', 'Description', 'Qty', 'Unit']);
+  S.sheetMap.forEach(m => {
+    if (!m.ccsSheet) return;
+    const cs = S.client.sheets.find(s => s.name === m.clientSheet);
+    const cCols = S.colMap[cs.name];
+    const match = S.matches[m.clientSheet];
+    if (!match) return;
+    match.rows.forEach(r => {
+      if (r.kind === 'item' && r.ccsIdx === null) {
+        const row = cs.rows[r.clientIdx];
+        lines.push([m.clientSheet, r.clientIdx+1, row[cCols.itemNo]||'', row[cCols.desc]||'', row[cCols.qty]||'', row[cCols.unit]||'']);
+      }
+    });
+  });
+  lines.push([]);
+  lines.push(['# Additional items added to client BOQ']);
+  lines.push(['Sheet', 'Placement', 'Item', 'Description', 'Qty', 'Unit', 'Rate', 'Amount']);
+  S.sheetMap.forEach(m => {
+    if (!m.ccsSheet) return;
+    const xs = S.ccs.sheets.find(s => s.name === m.ccsSheet);
+    const xCols = S.colMap[xs.name];
+    const match = S.matches[m.clientSheet];
+    if (!match) return;
+    const placement = S.additionsPlacement[m.clientSheet] || {};
+    match.unmatchedCcs.forEach(idx => {
+      const pl = placement[idx] || { placement: 'endOfSheet' };
+      if (pl.placement === 'skip') return;
+      const info = classifyRow(xs.rows[idx], xCols);
+      const qty = toNumber(info.qty);
+      const rate = toNumber(info.rate);
+      const amount = (qty !== null && rate !== null) ? qty*rate : toNumber(info.amount);
+      lines.push([m.clientSheet, pl.placement, info.itemNo||'', info.desc||'', qty??'', info.unit||'', rate??'', amount??'']);
+    });
+  });
+
+  const csv = lines.map(r => r.map(v => `"${String(v??'').replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'BOQ Reconciliation Log.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('Log exported', 'ok');
+}
+
+/* =====================================================================
+   NAV & INIT
+   ===================================================================== */
+$('#btnNext').onclick = () => {
+  if (!canAdvance()) return;
+  if (S.steps[S.step].key === 'mapCols') runAllMatches();
+  if (S.step < S.steps.length - 1) { S.step++; render(); }
+};
+$('#btnPrev').onclick = () => {
+  if (S.step > 0) { S.step--; render(); }
+};
+$('#btnReset').onclick = () => {
+  if (!confirm('Reset all progress? This clears uploaded files and matches.')) return;
+  Object.assign(S, {
+    step: 0, client: null, ccs: null, sheetMap: [], colMap: {},
+    matches: {}, additionsPlacement: {}, expectedTotals: {},
+  });
+  render();
+};
+$('#btnHelp').onclick = () => {
+  modal({
+    title: 'How BOQ Finalizer works',
+    body: `
+      <div style="line-height:1.65;">
+        <p><strong>Purpose.</strong> When you price a client's BOQ in Candy CCS and export, the CCS export almost never matches the client's BOQ format. This tool reconciles the two automatically, preserving the client's original workbook format.</p>
+        <h4 style="margin:18px 0 6px; font-family:'Instrument Serif',serif; font-size:18px;">Workflow</h4>
+        <ol style="padding-left:20px; margin:0;">
+          <li><strong>Upload</strong> — drop in both files (Client BOQ + CCS export).</li>
+          <li><strong>Map sheets</strong> — pair each client sheet with its CCS counterpart.</li>
+          <li><strong>Map columns</strong> — confirm Item No., Description, Qty, Rate, Amount columns.</li>
+          <li><strong>Review matches</strong> — auto-matching with manual override per row.</li>
+          <li><strong>Additions</strong> — place CCS-only items at end of sheet or after a specific row.</li>
+          <li><strong>Export</strong> — download the finalized Client BOQ as <code>.xlsx</code>.</li>
+        </ol>
+        <h4 style="margin:18px 0 6px; font-family:'Instrument Serif',serif; font-size:18px;">How matching works</h4>
+        <ul style="padding-left:20px; margin:0;">
+          <li><strong>High confidence:</strong> Item No. matches + description similarity ≥ 40%.</li>
+          <li><strong>High (Desc):</strong> Normalized description matches exactly.</li>
+          <li><strong>Medium (Fuzzy):</strong> Similarity 70–90% within a nearby row window.</li>
+        </ul>
+        <h4 style="margin:18px 0 6px; font-family:'Instrument Serif',serif; font-size:18px;">Text cells</h4>
+        <p>If a cell contains text like <span class="kbd">Included</span>, <span class="kbd">Excluded</span>, <span class="kbd">By Client</span>, <span class="kbd">By Others</span>, the tool leaves it alone (when "Preserve text cells" is on).</p>
+        <h4 style="margin:18px 0 6px; font-family:'Instrument Serif',serif; font-size:18px;">Format preservation</h4>
+        <p>The tool re-opens your Client BOQ workbook and writes only into the Rate / Amount cells. Merged cells, column widths, and styling are preserved by SheetJS where supported. For best results, keep the client BOQ structure clean (clear header rows).</p>
+      </div>
+    `,
+  });
+};
+
+render();
+</script>
+</body>
+</html>
